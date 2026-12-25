@@ -1,0 +1,31 @@
+{
+  "name": "app-sim",
+  "version": "0.1.0",
+  "description": "Prototipo del instrumento de captura para el TFI de Simulación. Solo datos ficticios.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node build-notices.mjs",
+    "test": "playwright test",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SantiTalavera/App-Sim.git"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "lucide-react": "^0.545.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "private": true
+}

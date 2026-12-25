@@ -155,3 +155,11 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Datos del estudio y resultados locales
+*.xls*
+*.csv
+raw/
+.DS_Store
+playwright-report/
+test-results/
