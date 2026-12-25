@@ -1,34 +1,61 @@
 # App-Sim
 
-Proyecto de aplicación web progresiva para la toma controlada de datos en la atención de consultas inmobiliarias.
+**¿Cuánto tarda una persona en recibir ayuda después de enviar una consulta inmobiliaria?** App-Sim permite registrar el primer pedido, seguirlo entre la oficina y los asesores y medir el tiempo hasta que alguien empieza a resolverlo.
 
-Prototipo navegable de D02 para el TFI de Simulación. Permite ensayar el registro de arribos, las derivaciones y la primera atención humana efectiva (H2). Solo admite ejemplos ficticios. La selección de perfil simula una bandeja de trabajo local, sin autenticación ni permisos reales.
+Proyecto académico de **Simulación de Sistemas**. Este repositorio contiene el instrumento de captura en etapa de prototipo. Funciona en el navegador, usa datos ficticios y permite probar el flujo en una sola pestaña. Todavía no está habilitado para datos reales.
 
-## Probar las pantallas
+## El problema de medición
 
-1. Desde **Oficina**, cargá una consulta y anotá su código. Usá la hora real de llegada, incluso si la registrás más tarde.
-2. Elegí **Derivar** y seleccioná **Asesor R07**. Marcá el aviso solo si se emitió al hacer el pase. Ese acuse (H1) mantiene la espera abierta.
-3. Cambiá al perfil de R07 desde el selector junto al nombre. Buscá el código y usá **Registrar atención** cuando se dé información, se pida una aclaración necesaria o se inicie una gestión.
-4. En **Historial**, revisá la secuencia y la demora. Un arribo a las 10:00 con pase a las 10:02 y H2 a las 10:25 debe dar 25 minutos incluso si se carga a las 11:00.
-5. Probá **Marcar duda**, la bandeja **En revisión** y **Mi jornada**. Para recuperar los ejemplos iniciales, usá **Cómo probar** y **Reiniciar demo**.
+Una consulta puede generar un aviso interno, un mensaje de derivación y una respuesta por otro canal. Si contamos cada registro como un pedido, inflamos la demanda. Si detenemos el reloj ante el primer saludo, subestimamos la espera.
 
-## Desarrollo
+En este ejemplo, el pedido llega a las **10:00**, la oficina anuncia el pase a las **10:02** y el asesor informa los requisitos a las **10:25**. Aunque los tres hechos se carguen a las 11:00, el resultado es **un arribo y 25 minutos hasta la primera atención humana efectiva (H2)**.
 
-Usá Node.js 22.12 o superior y npm.
+## Aporte al estudio de simulación
+
+Los arribos permiten estudiar la demanda y evaluar los tiempos entre pedidos como posible entrada de una simulación de eventos discretos. La demora hasta H2 es una medida de desempeño con la que se podría contrastar el modelo. La aplicación registra hechos para el estudio. La construcción del simulador y el ajuste de distribuciones son etapas posteriores.
+
+## Demostración
+
+| 1 · Recibir | 2 · Derivar | 3 · Verificar |
+| :--- | :--- | :--- |
+| [![Bandeja de consultas pendientes](docs/img/bandeja.png)](docs/img/bandeja.png) | [![Pase de AS-053 al asesor R07 con aviso](docs/img/pase.png)](docs/img/pase.png) | [![Historial de AS-053 y demora de 25 minutos](docs/img/historial.png)](docs/img/historial.png) |
+| La oficina abre una ficha. | El aviso mantiene abierta la espera. | El asesor registra H2 en la misma ficha. |
+
+[Reproducir el ejemplo paso a paso](docs/08-flujos-de-usuario.md) · [Entender cómo se calcula la demora](docs/02-modelo-conceptual.md)
+
+## Arquitectura
+
+La interfaz usa **React y TypeScript**. Vite genera un HTML autónomo con estilos, iconos y fuentes. Los ejemplos se guardan en `localStorage` cuando está disponible. El selector de perfiles simula las bandejas. Cualquier persona con acceso al navegador puede cambiar de perfil. Dos dispositivos no comparten registros.
+
+## Documentación
+
+| Pregunta | Lectura |
+| --- | --- |
+| ¿Qué problema se estudia y con qué alcance? | [01 · Contexto](docs/01-contexto.md) |
+| ¿Qué cuenta como consulta o respuesta? | [02 · Modelo conceptual](docs/02-modelo-conceptual.md) |
+| ¿Qué información se puede recuperar del CRM? | [03 · Análisis de datos](docs/03-analisis-de-datos.md) |
+| ¿Quién registra cada hecho y durante cuánto tiempo? | [04 · Protocolo de medición](docs/04-protocolo-de-medicion.md) |
+| ¿Qué significa cada campo y cómo se trata un faltante? | [05 · Diccionario de datos](docs/05-diccionario-de-datos.md) |
+| ¿Qué hace hoy la aplicación y qué falta? | [06 · Requerimientos](docs/06-requerimientos.md) |
+| ¿Dónde vive cada responsabilidad? | [07 · Arquitectura](docs/07-arquitectura.md) |
+| ¿Cómo se ensayan la atención directa y la derivada? | [08 · Flujos de usuario](docs/08-flujos-de-usuario.md) |
+| ¿Cómo se verifica el instrumento antes del piloto? | [09 · Validación](docs/09-validacion.md) |
+| ¿Por qué construir una aplicación web? | [ADR-001 · Elección del instrumento](docs/adr/001-aplicacion-web.md) |
+
+## Instalación y ejecución
+
+Con Node.js 22.12 o superior y npm, ejecutá lo siguiente y abrí la dirección local que informa Vite.
 
 ```sh
 git clone https://github.com/SantiTalavera/App-Sim.git
 cd App-Sim
-```
-
-Desde la carpeta del repositorio, instalá las dependencias e iniciá el entorno de desarrollo.
-
-```sh
 npm ci
 npm run dev
 ```
 
-Para probar el archivo de distribución, ejecutá los siguientes comandos. La instalación de Chromium se realiza una vez. También se puede indicar un navegador ya instalado mediante la variable CHROMIUM_PATH.
+## Pruebas automatizadas
+
+Las pruebas de Playwright abren el archivo compilado. Volvé a compilar después de modificar el código. Instalá Chromium una vez o indicá la ruta de un ejecutable compatible con la variable `CHROMIUM_PATH`.
 
 ```sh
 npm run build
@@ -36,11 +63,10 @@ npx playwright install chromium
 npm test
 ```
 
-El archivo autónomo `dist/index.html` contiene la interfaz, los iconos y las fuentes. Puede abrirse en un navegador sin un servidor. El prototipo guarda los ejemplos en el almacenamiento del navegador cuando está disponible. Para cambiar de perfil usá la misma pestaña. Una copia abierta en otro equipo no se sincroniza.
+También podés abrir `dist/index.html` directamente para probar la interfaz. Usá la misma pestaña al cambiar de perfil. El almacenamiento local puede variar entre navegadores y formas de apertura.
 
-## Límites del ensayo
+## Estado y próximos pasos
 
-- El código secuencial facilita la demostración. La implementación usará identificadores únicos y accesos por participante.
-- Las horas se expresan en horario argentino. El cierre diario es una selección resumida por perfil. Las horas inciertas, la cobertura por tramos, la censura y la conciliación requieren el protocolo completo antes del piloto.
-- Quedan por implementar el servidor, los permisos, las correcciones auditables, los reintentos seguros y la exportación. El prototipo funciona sin acceder a un CRM ni leer conversaciones.
-- No subir archivos de terceros, capturas de clientes, credenciales ni exportaciones. Usar únicamente casos ficticios. La validación con teléfonos físicos y la medición del esfuerzo por episodio siguen pendientes.
+El prototipo D02 permite ensayar el registro, la derivación, la primera atención, la revisión y el cierre diario. Sigue pendiente probar el flujo en teléfonos físicos, medir el esfuerzo de carga e implementar los controles de integridad, el almacenamiento compartido, los permisos y la exportación antes del piloto.
+
+**Al contribuir**, actualizá la documentación correspondiente junto con los cambios de comportamiento o arquitectura. Registrá las decisiones relevantes en [docs/adr](docs/adr/). Usá solo ejemplos ficticios. Mantené fuera del repositorio las exportaciones, conversaciones, capturas de terceros y credenciales.

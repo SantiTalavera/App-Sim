@@ -1,0 +1,80 @@
+[App-Sim](../README.md) / 05
+
+# Diccionario de datos
+
+Este diccionario resume el diseño lógico de A07 y C02–C03. Sirve para interpretar la medición y diseñar la futura exportación. La última sección muestra cómo se representa hoy una parte de esos datos en [el código](../src/model.ts).
+
+Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. Un evento puede tener respaldo en varias fuentes. Una señal sin pedido puede conservarse sin crear un episodio. La vista de análisis tendrá una fila por episodio elegible consolidado.
+
+## Ficha del episodio
+
+| Campo | Tipo | Regla |
+| --- | --- | --- |
+| `id_episodio` | Código único | Generación automática, aleatoria y sin datos personales. Se conserva al derivar. |
+| `id_ventana` | Código | Período y cuentas bajo observación según el arribo real. |
+| `inclusion` | Categoría | Elegible, en revisión o fuera de alcance. |
+| `motivo_inclusion` | Categoría | Exigido para revisión o exclusión. Por ejemplo, inicio incierto o duplicado. |
+| `id_principal` | Referencia | Si se confirma una repetición, apuntar a la ficha principal sin ciclos. |
+| `id_contacto` | Código interno opcional | Una misma persona puede tener varias necesidades. |
+| `origen_captacion` | Categoría | Procedencia acreditada o desconocida. No deducirla del canal de H2. |
+| `operacion_solicitada` | Categoría | Venta, alquiler, alquiler temporario, varias, otra o sin determinar. La compra se agrupa con venta. |
+| `tipo_solicitado`, `zona_solicitada` | Categorías opcionales | Describen la búsqueda. Pueden diferir de la propiedad ofrecida. |
+
+## Eventos
+
+| Campo | Tipo | Regla |
+| --- | --- | --- |
+| `id_evento`, `id_episodio` | Código y referencia | Un hecho identificable ligado a una ficha existente. Un solo arribo por episodio elegible. |
+| `tipo_evento` | Categoría | Arribo, aviso interno, automatización, H1, derivación, H2, seguimiento, decisión de no atender o control de cierre. |
+| `canal` | Categoría | Medio del evento. Distinguir cuenta institucional, asesor, portal, teléfono, red social y aviso. En controles internos puede no aplicar. |
+| `id_responsable`, `id_destino` | Códigos | Identificar al receptor o actor y, en cada pase, la cuenta receptora, destino externo o desconocido. |
+| `accion_h2` | Categoría condicional | Información pertinente, aclaración necesaria o gestión concreta. Obligatoria para H2. |
+| `momento_evento` | Fecha y hora local | Instante del hecho. Si solo se conoce el día, conservarlo sin inventar una hora. |
+| `precision` | Categoría | Segundo, minuto, solo fecha, aproximada o desconocida. Solo usar minutos o segundos fiables para diferencias exactas. |
+| `fuente_evento`, `motivo_faltante` | Categorías | Procedencia de la evidencia y causa de cualquier ausencia o incertidumbre. |
+| `cargado_en`, `cargado_por` | Instante y código | Identifican el registro. La persona que carga puede ser distinta de la que atendió. |
+
+## Vínculos y publicación
+
+| Campo | Tipo | Regla |
+| --- | --- | --- |
+| `id_vinculo`, `referencia_fuente` | Códigos | Una relación por candidato. La referencia al original es de acceso restringido. |
+| `id_evento` | Referencia opcional | Vacía si solo se dispone de una señal. |
+| `estado_vinculo`, `criterio_vinculo` | Categorías | Confirmado, candidato, descartado o señal sin pedido. Documentar el fundamento. Solo consolidar confirmados. |
+| `id_inmueble` | Código opcional | Una alternativa para la misma búsqueda no crea otra consulta. |
+| `operaciones_publicadas` | Lista | Conservar todas las opciones de la publicación. |
+| `tipo_publicado`, `zona_publicada` | Categorías | Atributos publicados, sin dirección exacta. |
+
+## Vista de análisis
+
+| Campo | Tipo | Cálculo o condición |
+| --- | --- | --- |
+| `id_episodio` | Referencia única | Ficha principal elegible. |
+| `estado_observacion` | Categoría | Uno de los seis estados de la tabla siguiente. |
+| `ultimo_control`, `seguimiento_continuo`, `motivo_cierre` | Instante y categorías | Registrar hasta cuándo y con qué continuidad se pudo observar. Explicitar el motivo de cierre o la falta de evidencia. |
+| `t_arribo`, `t_h1`, `t_h2` | Instantes | Primer pedido, primera comunicación humana y primera atención efectiva acreditados. H1 puede coincidir con H2. |
+| `demora_h2_min` | Minutos calendario | H2 menos arribo con horas fiables y orden válido. Revisar diferencias negativas y empates de orden incierto. |
+| `cota_min` | Minutos calendario | Último control menos arribo solo si hay censura y horas fiables. Mantener vacía la demora exacta. |
+| `entre_arribos_min` | Minutos calendario | Arribo actual menos anterior en la misma serie continua. Vacío al iniciar un tramo o si falta un pedido intermedio por ordenar. |
+
+| Estado de observación | Evidencia necesaria | Resultado temporal |
+| --- | --- | --- |
+| Pendiente | Seguimiento abierto | Esperar nueva evidencia. |
+| H2 con hora fiable | Acción y hora confirmadas | Demora si también se conoce el arribo. |
+| H2 sin hora fiable | Acción confirmada | Sin duración exacta. |
+| Censura a derecha | Ausencia de H2 comprobada hasta el corte con continuidad | Solo cota, si es calculable. |
+| Seguimiento incompleto | Falta de evidencia para decidir si hubo H2 | Sin duración ni cota por defecto. |
+| Decisión de no atender | Decisión explícita acreditada | Analizar por separado. El silencio del interesado no la demuestra. |
+
+## Correspondencia con D02
+
+| Prototipo | Significado y límite |
+| --- | --- |
+| `Case.id`, `owner`, `op`, `type`, `zone` | Código secuencial de demostración, perfil actual y atributos solicitados. |
+| `Case.events[]` | Secuencia de objetos `Hit`. La ficha contiene sus eventos, sin identificador independiente de evento. |
+| `Hit.kind`, `by`, `detail` | Clase, perfil y detalle. Canal, acción o destino aún comparten texto de presentación según el evento. |
+| `Hit.at`, `saved` | Milisegundos desde época Unix para hecho y carga. La interfaz registra el hecho al minuto en hora argentina. |
+| `Case.doubt` | Motivo de revisión. El filtro de bandeja no equivale al estado estadístico de observación. |
+| `State.days` | Cierre resumido por perfil y día. Falta desagregar por cuenta, canal y tramo. |
+
+[Ver requisitos y alcance →](06-requerimientos.md)
