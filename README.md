@@ -23,6 +23,8 @@ Los arribos permiten estudiar la demanda y evaluar los tiempos entre pedidos com
 
 [Reproducir el ejemplo paso a paso](docs/08-flujos-de-usuario.md) · [Entender cómo se calcula la demora](docs/02-modelo-conceptual.md)
 
+**Si falta la hora**, probá «Solo conozco la fecha» al registrar el pedido o la atención. La ficha conserva el día y el motivo. Si ambas horas son fiables, vas a ver la demora antes de confirmar. El registro de cero minutos requiere confirmar que ambos hechos ocurrieron en el mismo minuto.
+
 ## Arquitectura
 
 La interfaz usa **React y TypeScript**. Vite genera un HTML autónomo con estilos, iconos y fuentes. Los ejemplos se guardan en `localStorage` cuando está disponible. El selector de perfiles simula las bandejas. Cualquier persona con acceso al navegador puede cambiar de perfil. Dos dispositivos no comparten registros.

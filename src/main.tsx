@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
 import "./style.css";
+import { EventTime, asMoment, currentTime } from "./EventTime";
 import { Scene } from "./Scene";
 import {
   actions,
@@ -38,7 +39,10 @@ import {
   clock,
   doubts,
   elapsed,
-  fromInput,
+  dayOf,
+  duration,
+  precedes,
+  when,
   group,
   hit,
   key,
@@ -49,6 +53,7 @@ import {
   roles,
   seed,
   title,
+  timeline,
   types,
   zones,
   type Case,
@@ -89,6 +94,8 @@ function App() {
   const [error, warn] = useState("");
   const [offline, volatile] = useState(false);
   const [search, filter] = useState("");
+  const [startTime, setStart] = useState(currentTime);
+  const [endTime, setEnd] = useState(currentTime);
   const [immediate, respond] = useState(false);
   const [pendingReview, review] = useState(false);
   const [newChannel, pick] = useState(channels[0]);
@@ -125,10 +132,22 @@ function App() {
   const item = list.find((x) => x.id === focus) ?? list[0];
   const first = item?.events[0];
   const h2 = item && answer(item);
+  const start = modal === "new" ? asMoment(startTime) : first;
+  const end = asMoment(endTime);
+  const attending = modal === "answer" || (modal === "new" && immediate);
+  const measured = h2 && duration(first, h2);
+  const lastPass = item?.events.filter((e) => e.kind === "Pase").at(-1);
+  const beforePass =
+    (modal === "answer" || modal === "pass") &&
+    lastPass &&
+    precedes(end, lastPass);
+  const preview = attending && !beforePass ? duration(start, end) : null;
   const today = local(now).slice(0, 10);
   const dayKey = role + today;
   function show(m: Modal) {
     warn("");
+    setStart(currentTime());
+    setEnd(currentTime());
     respond(false);
     review(false);
     pick(role === roles[0] ? channels[0] : channels[1]);
@@ -151,7 +170,6 @@ function App() {
     e.preventDefault();
     const values = new FormData(e.currentTarget);
     const get = (k: string) => String(values.get(k) ?? "");
-    const time = (k: string) => fromInput(get(k));
     const real = clock();
     setNow(real);
     if (modal === "reset") {
@@ -166,8 +184,7 @@ function App() {
       if (
         get("coverage").includes("cero") &&
         db.cases.some(
-          (x) =>
-            x.events[0].by === role && local(x.events[0].at).startsWith(today),
+          (x) => x.events[0].by === role && dayOf(x.events[0]) === today,
         )
       )
         return warn(
@@ -182,19 +199,28 @@ function App() {
       setModal(null);
       return;
     }
-    const at = modal === "new" ? time("start") : first.at;
-    const end = values.has("end") ? time("end") : at;
-    if (!Number.isFinite(at) || !Number.isFinite(end))
-      return warn("Revisá la fecha y hora ingresada.");
-    if (at > real || end > real)
-      return warn("Revisá la fecha y la hora. El evento todavía no ocurrió.");
-    if (end < at)
-      return warn(
-        "El evento es anterior al pedido. Revisá la fecha y la hora.",
-      );
+    if (modal === "new" || modal === "pass" || attending) {
+      const times = attending || modal === "pass" ? [start, end] : [start];
+      if (
+        times.some((t) =>
+          t.at === null ? !t.day || !t.reason : !Number.isFinite(t.at),
+        )
+      )
+        return warn("Revisá la fecha y hora ingresada.");
+      if (times.some((t) => precedes({ at: real }, t)))
+        return warn("Revisá la fecha y la hora. El evento todavía no ocurrió.");
+      if ((attending || modal === "pass") && precedes(end, start))
+        return warn(
+          "El evento es anterior al pedido. Revisá la fecha y la hora.",
+        );
+      if (beforePass)
+        return warn(
+          "El evento es anterior al último pase. Revisá quién atendió primero o marcá una duda en la ficha.",
+        );
+    }
     const act = () => hit("H2", end, role, get("action") + " · " + get("via"));
     if (modal === "new") {
-      const events = [hit("Arribo", at, role, newChannel)];
+      const events = [hit("Arribo", start, role, newChannel)];
       if (immediate) events.push(act());
       if (pendingReview)
         events.push(hit("Revisión", real, role, get("reason")));
@@ -219,11 +245,6 @@ function App() {
     }
     const c = { ...item, events: [...item.events] };
     if (modal === "pass") {
-      if (
-        end <
-        Math.max(...c.events.filter((x) => x.kind === "Pase").map((x) => x.at))
-      )
-        return warn("Revisá la hora del pase anterior.");
       const dest = get("dest");
       if (get("ack") && !c.events.some((x) => x.kind === "Acuse"))
         c.events.push(hit("Acuse", end, role, "Aviso de derivación · H1"));
@@ -236,7 +257,7 @@ function App() {
       );
     } else if (modal === "answer") {
       c.events.push(act());
-      publish(c, "Atención guardada · " + elapsed(end - at));
+      publish(c, "Atención guardada · " + (preview ?? "Sin demora calculable"));
     } else if (modal === "flag") {
       c.doubt = get("reason");
       c.events.push(hit("Revisión", real, role, c.doubt));
@@ -267,17 +288,6 @@ function App() {
           <option key={x}>{x}</option>
         ))}
       </select>
-    </label>
-  );
-  const dateField = (caption: string, name: string) => (
-    <label>
-      {caption}
-      <input
-        required
-        type="datetime-local"
-        name={name}
-        defaultValue={local(clock())}
-      />
     </label>
   );
   const summary = new Intl.DateTimeFormat("es-AR", {
@@ -414,7 +424,7 @@ function App() {
                     </span>
                   </span>
                   <span className="edge">
-                    {label(c.events[0].at, now)}
+                    {when(c.events[0], now)}
                     <ChevronRight size={17} />
                   </span>
                 </button>
@@ -451,8 +461,12 @@ function App() {
                 <div className={"status " + (h2 ? "ok" : "")}>
                   {h2 ? <CheckCheck /> : <Clock3 />}
                   {h2
-                    ? "Atención en " + elapsed(h2.at - first.at)
-                    : "En espera · " + elapsed(now - first.at)}
+                    ? measured
+                      ? "Atención en " + measured
+                      : "Atendida · Demora sin calcular"
+                    : first.at === null
+                      ? "En espera · Sin hora de arribo"
+                      : "En espera · " + elapsed(now - first.at)}
                 </div>
                 {item.doubt && (
                   <p className="issue">
@@ -460,34 +474,40 @@ function App() {
                   </p>
                 )}
                 <h3>Actividad</h3>
-                {[...item.events]
-                  .sort((a, b) => a.at - b.at)
-                  .map((event, i) => (
-                    <div className="event" key={i}>
-                      <time>{label(event.at, now)}</time>
-                      <i />
-                      <div>
-                        <b>
+                {item.events.some((e) => e.at === null) && (
+                  <p className="note">
+                    Falta una hora. Se muestra el orden de carga y se conserva
+                    la fecha de cada hecho.
+                  </p>
+                )}
+                {timeline(item).map((event, i) => (
+                  <div className="event" key={i}>
+                    <time>{when(event, now)}</time>
+                    <i />
+                    <div>
+                      <b>
+                        {
                           {
-                            {
-                              Arribo: "Consulta recibida",
-                              Acuse: "Acuse de derivación",
-                              Pase: "Consulta derivada",
-                              H2: "Primera atención",
-                              Revisión: "En revisión",
-                              Aclaración: "Revisión completada",
-                            }[event.kind]
-                          }
-                        </b>
-                        <p>
-                          {event.detail} · {event.by}
-                        </p>
-                        {event.saved - event.at >= 60000 && (
-                          <p>Carga {label(event.saved, now)}</p>
-                        )}
-                      </div>
+                            Arribo: "Consulta recibida",
+                            Acuse: "Acuse de derivación",
+                            Pase: "Consulta derivada",
+                            H2: "Primera atención",
+                            Revisión: "En revisión",
+                            Aclaración: "Revisión completada",
+                          }[event.kind]
+                        }
+                      </b>
+                      <p>
+                        {event.detail} · {event.by}
+                      </p>
+                      {event.at === null && <p>{event.reason}</p>}
+                      {(event.at === null ||
+                        event.saved - event.at >= 60000) && (
+                        <p>Carga {label(event.saved, now)}</p>
+                      )}
                     </div>
-                  ))}
+                  </div>
+                ))}
                 <div className="actions">
                   {!h2 && (
                     <>
@@ -560,7 +580,7 @@ function App() {
             </div>
             {["pass", "flag", "answer", "clear"].includes(modal) && (
               <p className="hint">
-                {item.id} · {title(item)} · {label(first.at, now)}
+                {item.id} · {title(item)} · {when(first, now)}
               </p>
             )}
             {modal === "new" && (
@@ -576,10 +596,16 @@ function App() {
                     ))}
                   </select>
                 </label>
-                {dateField("Fecha y hora del primer pedido", "start")}
+                <EventTime
+                  name="start"
+                  event="del primer pedido"
+                  draft={startTime}
+                  change={setStart}
+                />
                 <p className="help">
-                  Hora argentina. Usá la del pedido real, aunque lo cargues más
-                  tarde.
+                  {startTime.dateOnly
+                    ? "Se conserva el arribo sin calcular tiempos exactos."
+                    : "Hora argentina. Usá la del pedido real, aunque lo cargues más tarde."}
                 </p>
                 <div className="pair">
                   {select("Operación", "op", operations, "Sin determinar")}
@@ -605,7 +631,7 @@ function App() {
                 </label>
               </>
             )}
-            {(modal === "answer" || (modal === "new" && immediate)) && (
+            {attending && (
               <>
                 <p className="note">
                   <Info />
@@ -623,7 +649,29 @@ function App() {
                       ? channels[0]
                       : channels[1],
                 )}
-                {dateField("Fecha y hora de atención", "end")}
+                <EventTime
+                  name="end"
+                  event="de atención"
+                  draft={endTime}
+                  change={setEnd}
+                />
+                <div className="estimate" aria-live="polite">
+                  <span>Demora hasta la primera atención</span>
+                  <strong>
+                    {beforePass
+                      ? "Revisá la hora del pase"
+                      : start.at === null || end.at === null
+                        ? "Sin calcular · Falta una hora"
+                        : (preview ?? "Revisá los horarios")}
+                  </strong>
+                </div>
+                {preview && end.at === start.at && (
+                  <label className="tick" key={start.at ?? "same"}>
+                    <input type="checkbox" name="sameMinute" required />
+                    Confirmo que recibimos y atendimos el pedido en el mismo
+                    minuto
+                  </label>
+                )}
               </>
             )}
             {modal === "pass" && (
@@ -633,7 +681,18 @@ function App() {
                   "dest",
                   roles.filter((r) => r !== role),
                 )}
-                {dateField("Fecha y hora del pase", "end")}
+                <label>
+                  Fecha y hora del pase
+                  <input
+                    type="datetime-local"
+                    name="end"
+                    required
+                    value={endTime.value}
+                    onChange={(e) =>
+                      setEnd({ ...endTime, value: e.target.value })
+                    }
+                  />
+                </label>
                 {!item.events.some((e) => e.kind === "Acuse") && (
                   <label className="tick">
                     <input type="checkbox" name="ack" />

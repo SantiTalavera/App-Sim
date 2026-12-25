@@ -35,7 +35,11 @@ flowchart TD
     G -->|Al atender| H
 ```
 
-**Atención directa.** Si la misma persona recibe y responde, en el alta seleccioná **Ya hubo atención efectiva**. Indicá la primera acción, el canal y el momento real. El sistema guarda dos hechos. Si ambos ocurrieron en el mismo minuto y se conoce el orden, la pantalla muestra cero minutos a esa resolución.
+**Atención directa.** Si la misma persona recibe y responde, en el alta seleccioná **Ya hubo atención efectiva**. Indicá la primera acción, el canal y el momento real. El sistema guarda dos hechos. Si ambos ocurrieron en el mismo minuto y se conoce el orden, confirmá la coincidencia antes de guardar cero minutos. Si el resultado sugerido no coincide con lo ocurrido, revisá ambas horas.
+
+**Fecha sin hora.** Abrí una ficha pendiente, elegí **Registrar atención** e indicá la acción y el canal. Marcá **Solo conozco la fecha**, verificá el día y seleccioná el motivo de la falta de hora. La vista previa indica que falta una hora. Al guardar, la ficha figura atendida y la demora queda sin calcular. También podés usar la opción al abrir un pedido. El pase todavía requiere hora. Si se desconoce incluso la fecha, queda pendiente la revisión con el titular.
+
+**Atención previa al pase.** Si al asesor le figura un pase a las 10:02 e intenta registrar su atención a las 10:01, el formulario pide revisar la secuencia. Si quien atendió fue la oficina antes de derivar, conservá esa evidencia y marcá la duda. La corrección de eventos previos queda pendiente.
 
 **Duda.** En una ficha elegí **Marcar duda** y seleccioná **Posible duplicado**. Abrí **En revisión** y usá **Revisar duda** cuando el titular haya aclarado el caso. Quitar la marca devuelve la ficha a la bandeja que corresponde según exista H2. Esta acción por sí sola no fusiona registros ni corrige horas.
 

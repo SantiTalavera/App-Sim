@@ -19,6 +19,7 @@ flowchart TD
 | Componente | Responsabilidad actual |
 | --- | --- |
 | [src/main.tsx](../src/main.tsx) | Formularios, validación de horas, operaciones sobre fichas, selección de perfil, filtros y guardado. |
+| [src/EventTime.tsx](../src/EventTime.tsx) | Captura del arribo y de H2 al minuto o con fecha y motivo de la hora faltante. |
 | [src/model.ts](../src/model.ts) | Tipos, catálogos, generación de ejemplos, lectura local y funciones de tiempo y clasificación. |
 | [src/Scene.tsx](../src/Scene.tsx) y [src/style.css](../src/style.css) | Ilustraciones de propiedades y presentación adaptable a la pantalla. |
 | [vite.config.ts](../vite.config.ts) y [build-notices.mjs](../build-notices.mjs) | Empaquetado de recursos y avisos de licencias en el HTML autónomo. |
@@ -27,6 +28,8 @@ flowchart TD
 ### Qué sucede al derivar
 
 La interfaz parte de la ficha seleccionada y conserva su código y su lista de eventos. Si se indicó un aviso y no había un acuse previo, agrega un acuse. Luego agrega el pase y cambia `owner` al perfil de destino. La bandeja se filtra por propietario. Al registrar H2, el historial usa el momento del primer evento de arribo y el de atención para calcular la demora.
+
+Si solo se conoce el día de uno de los dos hechos, la ficha conserva la secuencia de carga y omite la duración. Con marcas completas muestra los eventos en orden cronológico.
 
 El estado completo se guarda en el navegador bajo `app-sim.prototipo.v1`. Si el guardado falla, la sesión puede continuar en memoria. Un HTML autónomo sirve para ensayar el flujo sin servidor. No incluye sincronización, autenticación, autorización ni garantías de persistencia entre dispositivos. Dos pestañas podrían sobrescribir cambios.
 

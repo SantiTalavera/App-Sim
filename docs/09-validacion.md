@@ -10,12 +10,15 @@ Seguí las [instrucciones de instalación y pruebas](../README.md). La [configur
 
 | Escenario | Qué comprueba | Requisitos |
 | --- | --- | --- |
-| Pase, acuse y H2 con carga posterior | Ausencia en la bandeja de otro perfil, espera abierta tras H1, rechazo de las 09:59, demora de 25 min, cuatro eventos y recuperación al recargar | RF01–RF03 |
+| Pase, acuse y H2 con carga posterior | Ausencia en la bandeja de otro perfil, espera abierta tras H1, rechazo de las 09:59 y de las 10:01 para el receptor del pase de las 10:02, demora de 25 min, cuatro eventos y recuperación al recargar | RF01–RF03 |
 | Duda, aclaración y cierre | Marca de duplicado, retiro de la marca y conservación del cierre parcial | RF04–RF05 |
-| Alta y atención en un paso | Dos eventos y cero minutos a la resolución del registro | RF01, RF03 |
+| Alta y atención en un paso | Dos eventos y confirmación obligatoria para registrar cero minutos | RF01, RF03 |
 | Cierre incompatible | Rechazo de cero pedidos para un perfil que ya recibió consultas ese día | RF05 |
+| Atención sin hora | Exige motivo, conserva H2 y su día al recargar y omite la duración | RF03, RF06 |
+| Arribo sin hora con pase | Rechaza una fecha futura, conserva el día original y no inventa una demora | RF01–RF03, RF06 |
+| Cambio de día | De 23:55 a 00:10 del día siguiente se muestran 15 minutos antes y después de guardar | RF01, RF03 |
 
-**Resultado del ensayo documentado.** Pasaron las ocho ejecuciones sobre el prototipo [8a51bb5](https://github.com/SantiTalavera/App-Sim/commit/8a51bb5bef7f16de0ab8af49020068bf1c017cb5). Son cuatro escenarios en dos tamaños de ventana. Falta probar teléfonos físicos, sesiones independientes y redes inestables.
+**Resultado del ensayo de D02.** Pasaron las 14 ejecuciones de los siete escenarios en dos tamaños de ventana. Falta probar teléfonos físicos, sesiones independientes y redes inestables.
 
 ## Pruebas pendientes antes de usar datos reales
 

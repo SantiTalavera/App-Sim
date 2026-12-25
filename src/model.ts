@@ -71,9 +71,29 @@ export function elapsed(ms: number) {
   const m = Math.floor(ms / minute);
   return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
 }
-export type Hit = {
+export type Moment = { at: number } | { at: null; day: string; reason: string };
+
+export const dayOf = (m: Moment) =>
+  m.at === null ? m.day : local(m.at).slice(0, 10);
+export const when = (m: Moment, now: number) =>
+  m.at === null
+    ? m.day.split("-").reverse().join("/") + " · sin hora"
+    : label(m.at, now);
+export function precedes(a: Moment, b: Moment) {
+  return a.at !== null && b.at !== null ? a.at < b.at : dayOf(a) < dayOf(b);
+}
+export function duration(start: Moment, end: Moment) {
+  if (
+    start.at === null ||
+    end.at === null ||
+    !Number.isFinite(end.at - start.at) ||
+    end.at < start.at
+  )
+    return null;
+  return elapsed(end.at - start.at);
+}
+export type Hit = Moment & {
   kind: "Arribo" | "Acuse" | "Pase" | "H2" | "Revisión" | "Aclaración";
-  at: number;
   saved: number;
   by: string;
   detail: string;
@@ -90,11 +110,21 @@ export type Case = {
 export type State = { cases: Case[]; days: Record<string, string> };
 export const hit = (
   kind: Hit["kind"],
-  at: number,
+  at: number | Moment,
   by: string,
   detail: string,
-): Hit => ({ kind, at, by, detail, saved: Date.now() });
+): Hit => ({
+  kind,
+  ...(typeof at === "number" ? { at } : at),
+  by,
+  detail,
+  saved: Date.now(),
+});
 export const answer = (c: Case) => c.events.find((e) => e.kind === "H2");
+export function timeline(c: Case) {
+  if (c.events.some((e) => e.at === null)) return c.events;
+  return [...c.events].sort((a, b) => a.at! - b.at!);
+}
 export const group = (c: Case) => (c.doubt ? 1 : answer(c) ? 2 : 0);
 export const title = (c: Case) =>
   c.type === "Sin determinar"

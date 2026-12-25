@@ -73,7 +73,7 @@ Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. 
 | `Case.id`, `owner`, `op`, `type`, `zone` | Código secuencial de demostración, perfil actual y atributos solicitados. |
 | `Case.events[]` | Secuencia de objetos `Hit`. La ficha contiene sus eventos, sin identificador independiente de evento. |
 | `Hit.kind`, `by`, `detail` | Clase, perfil y detalle. Canal, acción o destino aún comparten texto de presentación según el evento. |
-| `Hit.at`, `saved` | Milisegundos desde época Unix para hecho y carga. La interfaz registra el hecho al minuto en hora argentina. |
+| `Hit.at`, `saved` | Milisegundos desde época Unix para hecho y carga. Si solo se conoce la fecha del arribo o de H2, `at` queda en `null` y se conservan `day` (AAAA-MM-DD) y `reason`. La marca de carga permanece independiente. |
 | `Case.doubt` | Motivo de revisión. El filtro de bandeja no equivale al estado estadístico de observación. |
 | `State.days` | Cierre resumido por perfil y día. Falta desagregar por cuenta, canal y tramo. |
 

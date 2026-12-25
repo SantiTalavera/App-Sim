@@ -807,3 +807,27 @@ form input:not([type="checkbox"]) {
     grid-template-columns: 1fr;
   }
 }
+.eventTime .tick {
+  color: var(--pine);
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 5px;
+}
+.eventTime .tick + label {
+  margin-top: 8px;
+}
+.estimate {
+  padding: 12px 14px;
+  background: #e9f6f0;
+  color: #24584f;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.estimate strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+}
+.inside h3 + .note {
+  margin-bottom: 16px;
+}

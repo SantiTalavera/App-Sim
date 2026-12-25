@@ -12,10 +12,10 @@ La unidad de trabajo es una consulta que puede pasar por varias manos. La prueba
 | --- | --- | --- |
 | RF01 | Abrir una ficha con el canal y el momento del pedido. Distinguir hora real y hora de carga. | Local. Admite alta junto con H2. |
 | RF02 | Pasar la misma ficha a otro responsable. El aviso opcional deja la espera abierta. | Local. El pase cambia el perfil propietario y conserva el código. |
-| RF03 | Registrar la primera acción efectiva, el canal y su hora. Mostrar la demora en el historial. | Local. Se admiten tres acciones y se rechazan horas anteriores al arribo o futuras. |
+| RF03 | Registrar la primera acción efectiva, el canal y su hora. Mostrar la demora en el historial. | Local. Se admiten tres acciones. Se presenta la demora o se indica qué falta. El responsable actual debe revisar cualquier atención anterior al pase. |
 | RF04 | Identificar dudas, conservar la ficha y resolverlas con trazabilidad. | Parcial. Permite marcar y quitar una duda. Falta corregir valores preservando versiones. |
 | RF05 | Distinguir cero pedidos, cobertura parcial y falta de verificación. | Parcial. El cierre resume el día del perfil sin tramos por canal. |
-| RF06 | Resolver duplicados, horas inciertas, pérdida de seguimiento y censura al corte. | Pendiente. Una marca de revisión todavía requiere resolución externa. |
+| RF06 | Resolver duplicados, horas inciertas, pérdida de seguimiento y censura al corte. | Parcial. Arribo y H2 admiten fecha sin hora y motivo. La resolución de duplicados, el seguimiento y la censura siguen pendientes. |
 | RF07 | Recuperar un episodio compartido desde distintas cuentas y dispositivos autorizados. | Pendiente. El selector local solo permite ensayar la navegación. |
 | RF08 | Conciliar fuentes y exportar eventos y una vista analítica con una fila por episodio elegible. | Pendiente. Faltan vinculación, consolidación y exportación. |
 
