@@ -128,6 +128,8 @@ export type Hit = Moment & {
   saved: number;
   by: string;
   detail: string;
+  /** Forma de carga. Los registros anteriores no la tienen. */
+  how?: string;
   /** Anulado por una corrección. Se conserva y deja de contar. */
   void?: true;
   /** Solo en correcciones: posición del hecho corregido y valores. */

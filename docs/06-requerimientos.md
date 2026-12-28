@@ -18,6 +18,7 @@ La unidad de trabajo es una consulta que puede pasar por varias manos. La prueba
 | RF06 | Resolver duplicados, horas inciertas, pérdida de seguimiento y censura al corte. | Parcial. Se avisa si otra ficha propia tiene el mismo canal y una hora casi igual. Arribo y H2 admiten fecha sin hora y motivo. Una ficha duplicada se une a la principal y se puede separar. La censura al corte sigue pendiente. |
 | RF09 | Reconocer y recuperar una consulta sin duplicarla. | Local. Seña opcional, búsqueda por código, hora, fecha o características, y sugerencias al cargar una nueva. |
 | RF10 | Registrar de forma opcional qué pasó después de H2, terminar y retomar. | Local. Sin efecto sobre arribo ni H2. También desde una frase, con elección obligatoria de la ficha. |
+| RF11 | Proponer una ficha desde un texto, un chat, una captura, un listado o una planilla. | Local. Nada se guarda sin revisión. Las capturas son experimentales. Una fila del CRM entra como señal sin marcar y con «Inicio dudoso». |
 | RF07 | Recuperar un episodio compartido desde distintas cuentas y dispositivos autorizados. | Pendiente. El selector local solo permite ensayar la navegación. |
 | RF08 | Conciliar fuentes y exportar eventos y una vista analítica con una fila por episodio elegible. | Pendiente. Faltan vinculación, consolidación y exportación. |
 

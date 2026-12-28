@@ -6,7 +6,7 @@ La verificación comprueba que el programa aplique las reglas previstas. La vali
 
 ## Pruebas reproducibles de D02
 
-Seguí las [instrucciones de instalación y pruebas](../README.md). La [configuración de Playwright](../playwright.config.ts) ejecuta cada escenario de [flow.spec.ts](../tests/flow.spec.ts) de [seguimiento.spec.ts](../tests/seguimiento.spec.ts) y las frases de [interpret.spec.ts](../tests/interpret.spec.ts) en Chromium con ventanas de 390 × 844 y 1366 × 860 píxeles. El reloj se fija en hora argentina. Las pruebas abren el archivo compilado en contextos independientes.
+Seguí las [instrucciones de instalación y pruebas](../README.md). La [configuración de Playwright](../playwright.config.ts) ejecuta cada escenario de [flow.spec.ts](../tests/flow.spec.ts), [seguimiento.spec.ts](../tests/seguimiento.spec.ts), [captura.spec.ts](../tests/captura.spec.ts) y las frases de [interpret.spec.ts](../tests/interpret.spec.ts) en Chromium con ventanas de 390 × 844 y 1366 × 860 píxeles. El reloj se fija en hora argentina. Las pruebas abren el archivo compilado en contextos independientes.
 
 | Escenario | Qué comprueba | Requisitos |
 | --- | --- | --- |
@@ -29,7 +29,13 @@ Seguí las [instrucciones de instalación y pruebas](../README.md). La [configur
 | Datos anteriores | Registros y borradores previos se abren sin cambios | RN02 |
 | Lectura de frases | Horas, días, canales y acciones. Importes ignorados y ambigüedades vacías | RF01, RF03 |
 
-**Resultado del ensayo de D02.** Pasaron las 70 ejecuciones: diecinueve recorridos y dieciséis frases, en dos tamaños de ventana. Falta probar teléfonos físicos, sesiones independientes y redes inestables.
+| Chat, lote y planilla | Un chat propone 18 min sin conservar mensajes y continúa una ficha existente. Solo se guardan las marcadas. Una fila del CRM entra sin marcar | RF11 |
+| Hora aproximada | Se confirma con un toque y no produce duración | RF06, RF11 |
+| Captura y contenido compartido | Lee una captura inventada sin pedidos a otros servidores. Recibe texto compartido y abre sin conexión | RF11 |
+
+**Resultado del ensayo de D02.** Pasaron las 122 ejecuciones: 61 pruebas en dos tamaños de ventana.
+
+**Lectura de capturas.** Se midió con 32 capturas sintéticas de estilo WhatsApp (claro y oscuro, cuatro resoluciones, cambio de día). De 144 mensajes, 127 horas se leyeron exactas, 17 quedaron para confirmar y ninguna incorrecta se dio por segura. En 16 capturas con fondo dibujado y JPEG comprimido fueron 68 de 72, 4 y ninguna. No es una estimación para teléfonos reales: falta ensayarlo con capturas ficticias tomadas en teléfonos reales. Falta probar teléfonos físicos, sesiones independientes y redes inestables.
 
 ## Pruebas pendientes antes de usar datos reales
 

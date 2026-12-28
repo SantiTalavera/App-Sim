@@ -1245,3 +1245,134 @@ form textarea {
   vertical-align: top;
   min-height: 29px;
 }
+.choices.two .caption {
+  grid-column: 1 / -1;
+}
+.hinted {
+  background: #fff7e8;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.hinted p {
+  font-size: 13px;
+  color: #6d5424;
+  margin-bottom: 8px;
+}
+.hinted span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.hinted span + span {
+  margin-top: 7px;
+}
+.hinted .outline {
+  background: white;
+  padding: 7px 13px;
+  min-height: 44px;
+  font-size: 13.5px;
+}
+.intake {
+  border-radius: 12px;
+}
+.intake.over {
+  outline: 2px dashed var(--green);
+  outline-offset: 6px;
+}
+.intake > * + * {
+  margin-top: 10px;
+}
+.pickFile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  cursor: pointer;
+  position: relative;
+}
+form .pickFile input:not([type="checkbox"], [type="radio"]) {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+}
+.pickFile:focus-within {
+  outline: 3px solid #47ae92;
+  outline-offset: 2px;
+}
+.messages > * + * {
+  margin-top: 12px;
+}
+.shotDay input {
+  margin-top: 8px;
+}
+.bubbles {
+  background: #eef3f1;
+  border-radius: 12px;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+.bubbles .day {
+  text-align: center;
+  margin: 4px 0 8px;
+}
+.bubbles button {
+  display: block;
+  text-align: left;
+  width: fit-content;
+  max-width: 86%;
+  min-height: 44px;
+  background: white;
+  border-radius: 10px;
+  padding: 7px 11px;
+  border: 2px solid transparent;
+  font-weight: 500;
+  font-size: 13.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.bubbles .ours button {
+  margin-left: auto;
+  background: #dcf1e5;
+}
+.bubbles button[aria-pressed="true"] {
+  border-color: var(--green);
+}
+.bubbles b {
+  display: block;
+  color: var(--green);
+  font-size: 12px;
+}
+.bubbles small {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.candidate {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+.candidate .tick {
+  align-items: flex-start;
+  min-height: 44px;
+}
+.candidate .tick input {
+  margin-top: 2px;
+}
+.candidate small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12.5px;
+}
+.candidate .choices {
+  margin-top: 8px;
+}
+.save:disabled {
+  background: #dfe7e4;
+  color: #5c7073;
+  cursor: default;
+}

@@ -1,8 +1,11 @@
 import { Clock3 } from "lucide-react";
 import {
+  approximate,
   asMoment,
+  isNear,
   nowTime,
   tidy,
+  unseen,
   today,
   validTime,
   yesterday,
@@ -39,6 +42,13 @@ export function EventTime({
   const quick = day === today() ? "hoy" : day === yesterday() ? "ayer" : "otra";
   const { at } = asMoment({ ...draft, day });
   const future = at !== null && at > clock();
+  const { hint } = draft;
+  const options = (hint?.options ?? []).filter(
+    (o) =>
+      !day ||
+      (asMoment({ ...draft, day, time: o, dateOnly: false }).at ?? 0) <=
+        clock(),
+  );
   const wrong = draft.time.length === 5 && !validTime(draft.time);
   return (
     <fieldset className="eventTime">
@@ -83,7 +93,10 @@ export function EventTime({
           label="¿Por qué falta la hora?"
           showLabel
           value={draft.reason}
-          options={reasons.map((r) => [r, r])}
+          options={[
+            ...(isNear(draft.reason) ? [draft.reason] : []),
+            ...reasons,
+          ].map((r) => [r, r])}
           change={(reason) => change({ ...draft, reason })}
         />
       ) : (
@@ -117,6 +130,47 @@ export function EventTime({
             <Clock3 />
             Ahora
           </button>
+        </div>
+      )}
+      {hint && !draft.time && !draft.dateOnly && (
+        <div
+          className="hinted"
+          role="group"
+          aria-label={"Confirmar " + hint.said}
+        >
+          <p>
+            {options.length
+              ? hint.about
+                ? "Dijiste «" +
+                  hint.said +
+                  "». Si ves la hora exacta, escribila."
+                : hint.said === unseen
+                  ? "No vi bien la hora. Elegila o escribila mirando tu captura."
+                  : "¿Qué hora fue «" + hint.said + "»?"
+              : hint.said === unseen
+                ? "No se ve la hora en la captura. Escribila."
+                : "No pude tomar «" + hint.said + "». Escribí la hora."}
+          </p>
+          {options.map((o) => (
+            <span key={o}>
+              {!hint.about && (
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={() => change({ ...draft, time: o })}
+                >
+                  {o} exacta
+                </button>
+              )}
+              <button
+                type="button"
+                className="outline"
+                onClick={() => change(approximate(draft, o))}
+              >
+                Cerca de las {o}
+              </button>
+            </span>
+          ))}
         </div>
       )}
       {wrong && !draft.dateOnly && (

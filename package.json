@@ -21,8 +21,10 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
+    "@tesseract.js-data/spa": "^1.0.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "tesseract.js": "^7.0.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vite-plugin-singlefile": "^2.3.4"

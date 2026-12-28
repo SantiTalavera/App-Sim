@@ -7,6 +7,7 @@ import {
   personal,
   today,
   type Draft,
+  type How,
   type Problem,
   type TimeDraft,
 } from "./draft";
@@ -34,6 +35,7 @@ export type FollowDraft = {
   via: string;
   text: string;
   notes: string[] | null;
+  how?: How;
 };
 export const blankFollow = (): FollowDraft => ({
   items: [],
@@ -62,16 +64,17 @@ export function addSteps(c: Case, d: FollowDraft, role: string): Case {
     ...c,
     events: [
       ...c.events,
-      ...d.items.map((i) =>
-        i.step === closing
+      ...d.items.map((i) => ({
+        ...(i.step === closing
           ? hit("Cierre", asMoment(i.time), role, d.result)
           : hit(
               "Novedad",
               asMoment(i.time),
               role,
               i.step + (i.step === steps.wrote && d.via ? " · " + d.via : ""),
-            ),
-      ),
+            )),
+        how: d.how ?? "botones",
+      })),
     ],
   };
 }
@@ -120,6 +123,7 @@ export function amend(
     detail: fix.detail ?? old.detail,
     by: old.by,
     saved: old.saved,
+    ...(old.how ? { how: old.how } : {}),
     ...moment,
     ...((fix.void ?? old.void) ? { void: true as const } : {}),
   } as Hit;

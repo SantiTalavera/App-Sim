@@ -4,9 +4,9 @@ import {
   blank,
   greeting,
   ownWhatsApp,
-  tidy,
-  validTime,
   type Draft,
+  type Hint,
+  type TimeDraft,
 } from "./draft";
 import { closing, newItem, type FollowDraft } from "./followup";
 import {
@@ -14,19 +14,15 @@ import {
   channels,
   clock,
   doubts,
+  fromInput,
   local,
   minute,
   results,
   steps,
 } from "./model";
+import { plain, spoken } from "./spoken";
 
 type Found = { at: number; end: number; value: string };
-
-export const plain = (s: string) =>
-  s
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
 
 const channelWords: [RegExp, string][] = [
   [
@@ -63,7 +59,7 @@ const zoneWords: [RegExp, string][] = [
 const pending =
   /\b(?:(?:todavia |aun )?(?:no|sin) (?:(?:le|les|lo|la|se|me|he|hemos|pude|pudimos) )*(?:respondi|respondimos|respondieron|respondido|responder|conteste|contestamos|contestaron|contestado|contestar|atendi|atendimos|atendieron|atender|respuesta|atencion)|nadie (?:le |les |la |lo )?(?:respondio|contesto|atendio)|(?:sigue |quedo |queda )?pendiente|falta (?:responder|contestar))\b/g;
 const replyWords =
-  /\b(?:respondi|respondimos|respuesta|conteste|contestamos|atendi|atendimos|envie|enviamos|mande|mandamos|pase|pasamos|informe|informamos|explique|pregunte|preguntamos|pedi|pedimos|coordine|coordinamos|agende|agendamos|reserve|reservamos|llame|llamamos|salude|saludamos|avise|avisamos|derive|derivamos)\b/g;
+  /\b(?:(?:termine|terminamos|acabo|acabamos) de (?:responder|contestar|atender)(?:le|les)?|respondi|respondimos|respuesta|conteste|contestamos|atendi|atendimos|envie|enviamos|mande|mandamos|pase|pasamos|informe|informamos|explique|pregunte|preguntamos|pedi|pedimos|coordine|coordinamos|agende|agendamos|reserve|reservamos|llame|llamamos|salude|saludamos|avise|avisamos|derive|derivamos)\b/g;
 const arrivalWords =
   /\b(?:consulta|consultas|consulto|consultaron|llego|llegaron|escribio|escribieron|pregunto|preguntaron|recibi|recibimos|entro|llamo|llamaron|pidio|pidieron|pedido|la de|el de|lo de)\b/g;
 const actionWords: [RegExp, string][] = [
@@ -80,6 +76,12 @@ const actionWords: [RegExp, string][] = [
 const greetingWords =
   /\b(?:salude|saludamos|avise|avisamos|derive|derivamos)\b/;
 
+const futureTime =
+  "(?:las? )?\\d{1,2}(?:[:.]?\\d{2}| (?:y|menos) (?:media|cuarto|\\d{2}))?(?: ?hs?)?";
+const future =
+  "(?:el |este |la |proximo |proxima )*(?:pasado manana|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|semana que viene|proxima semana|semana|\\d{1,2}[/-]\\d{1,2})(?: que viene)?(?: (?:a )?" +
+  futureTime +
+  ")?(?: (?:a|de|por) la (?:manana|tarde|noche))?";
 const day = (offset: number) =>
   local(clock() - offset * 1440 * minute).slice(0, 10);
 
@@ -92,7 +94,7 @@ const inOrder = (list: Found[]) => list.sort((a, b) => a.at - b.at);
 
 /** Texto normalizado del que se van tomando datos sin mover las posiciones. */
 function reader(text: string, notes: string[]) {
-  let rest = " " + plain(text).replace(/\s+/g, " ") + " ";
+  let rest = " " + spoken(text) + " ";
   const cover = (from: number, to: number) => {
     rest = rest.slice(0, from) + "#".repeat(to - from) + rest.slice(to);
   };
@@ -116,6 +118,81 @@ function reader(text: string, notes: string[]) {
   return { take, cover, labels, left: () => rest };
 }
 type Reader = ReturnType<typeof reader>;
+
+/** Una cita futura es contenido: no dice cuándo ocurrió el hecho. */
+function skipFuture({ left, cover }: Reader) {
+  let found = false;
+  for (const re of [
+    new RegExp("\\bvisita ()(" + future + ")\\b", "g"),
+    new RegExp("\\b(para )(" + future + ")\\b", "g"),
+    new RegExp(
+      "()(\\b(?:pasado )?manana\\b(?: (?:a )?" + futureTime + ")?)",
+      "g",
+    ),
+  ])
+    for (const m of [...left().matchAll(re)]) {
+      const at = m.index! + m[0].length - m[2].length;
+      if (/\b(?:de|a|esta|por) la $|\besta $/.test(left().slice(0, at)))
+        continue;
+      cover(at, m.index! + m[0].length);
+      found = true;
+    }
+  return found;
+}
+/** Una hora con sus lecturas posibles cuando no es segura. */
+type Time = Found & {
+  options?: string[];
+  about?: boolean;
+  bare?: boolean;
+  day?: string;
+  said?: string;
+};
+const approx =
+  "(?:a eso de|como a|como|cerca de|alrededor de|mas o menos a|aproximadamente a|aprox a|aprox|hacia|por ahi de|creo que a|creo que|calculo que a|tipo)";
+const halfDay =
+  "(?: ?(am|pm|de la manana|de la madrugada|de la tarde|de la noche|del mediodia))?";
+/** Horas posibles: «las 5» puede ser de la mañana o de la tarde. */
+function spread(h: string, m: string, half = ""): string[] {
+  let n = Number(h);
+  let extra = 0;
+  const less = m.startsWith("menos");
+  const value =
+    { media: 30, cuarto: 15, pico: 0 }[m.replace(/^(?:y|menos) /, "")] ??
+    Number(m.replace(/\D/g, ""));
+  if (n > 23 || value > 59) return [];
+  if (/pm|tarde|noche|mediodia/.test(half) && n < 12) extra = 12;
+  if (/am|manana|madrugada/.test(half) && n === 12) n = 0;
+  if (/noche/.test(half) && n === 12) n = 0;
+  const all =
+    half || n > 12 || !n ? [n + extra] : n === 12 ? [12, 0] : [n, n + 12];
+  return all.map((x) => {
+    const total = (x * 60 + (less ? -value : value) + 1440) % 1440;
+    return (
+      String(Math.floor(total / 60)).padStart(2, "0") +
+      ":" +
+      String(total % 60).padStart(2, "0")
+    );
+  });
+}
+/** Completa solo lo inequívoco. Lo demás queda para confirmar con un toque. */
+function settle(
+  t: Time,
+  day: string,
+  after?: TimeDraft,
+): { time: string; hint?: Hint } {
+  if (!t.options) return { time: t.value };
+  const now = local(clock());
+  const options = t.options.filter(
+    (o) =>
+      (!day || day + "T" + o <= now) &&
+      !(after?.time && after.day === day && o < after.time),
+  );
+  if (!t.about && !t.bare && options.length === 1) return { time: options[0] };
+  return {
+    time: "",
+    hint: { said: t.said!, options, about: !!t.about },
+  };
+}
 
 /** Días y horas mencionados, con sus advertencias. */
 function readTimes({ take, left }: Reader, notes: string[]) {
@@ -153,75 +230,117 @@ function readTimes({ take, left }: Reader, notes: string[]) {
     /\b[\d.,]+ ?(?:usd|dolares|pesos|mil|lucas|palos|millones|k|m2|mts|metros|ambientes?|amb|dormitorios?|dorm|%)(?=\W)/g,
     () => "x",
   );
+
+  const found: Time[] = [];
+  const add = (
+    re: RegExp,
+    make: (m: RegExpMatchArray) => Omit<Time, keyof Found> | undefined,
+  ) => {
+    const made: Omit<Time, keyof Found>[] = [];
+    const hits = take(re, (m) => {
+      const t = make(m);
+      if (!t?.options?.length) return "";
+      made.push({ ...t, said: m[0].trim() });
+      return t.options[0];
+    });
+    hits.forEach((f, i) => found.push({ ...f, ...made[i] }));
+  };
+  // «hace 30 minutos» y «recién» se calculan desde ahora y siempre se confirman.
+  const ago = (n: number) => {
+    const t = local(clock() - n * minute);
+    return { options: [t.slice(11)], about: true, day: t.slice(0, 10) };
+  };
+  add(
+    /\bhace (?:como |unos |unas |mas o menos |aproximadamente )*(\d{1,3}) ?(?:minutos?|min)\b/g,
+    (m) => ago(Number(m[1])),
+  );
   for (const m of left().matchAll(
-    /\bhace (?:unos |unas |como |mas o menos )?(?:\w+ )?(?:minutos?|min|horas?|hs|rato|ratito)\b/g,
+    /\bhace (?:\w+ ){0,4}?(?:minutos?|min|horas?|hs|rato|ratito)\b/g,
   ))
     notes.push(
-      "«" + m[0] + "» es aproximado. Escribí la hora que figura en el mensaje.",
+      "«" +
+        m[0] +
+        "» no alcanza para saber la hora. Escribí la que figura en el mensaje.",
     );
   take(
-    /\bhace (?:\w+ ){1,4}?(?:minutos?|min|horas?|hs|rato|ratito)\b/g,
+    /\bhace (?:\w+ ){0,4}?(?:minutos?|min|horas?|hs|rato|ratito)\b/g,
     () => "x",
   );
+  add(/\brecien\b/g, () => ago(0));
 
   // Horas
-  const afternoon = " ?(am|pm|de la manana|de la tarde|de la noche)?";
-  const hour = (h: string, m: string, half = "") => {
-    let n = Number(h);
-    if (/pm|tarde|noche/.test(half) && n < 12) n += 12;
-    if (/am|manana/.test(half) && n === 12) n = 0;
-    const t = tidy(n + ":" + m);
-    return validTime(t) ? t : "";
-  };
   const nowWords = take(/\b(?:ahora mismo|ahora|en este momento)\b/g, () =>
     local(clock()).slice(11),
   );
   if (nowWords.length)
     notes.push("Tomé «ahora» como las " + nowWords[0].value + ".");
-  const times = inOrder([
-    ...nowWords,
-    ...take(
-      new RegExp(
-        "\\b(\\d{1,2}) ?[:.h] ?(\\d{2})(?: ?(?:hs?|horas))?" +
-          afternoon +
-          "\\b",
-        "g",
-      ),
-      (m) => hour(m[1], m[2], m[3]),
+  found.push(...nowWords.map((t) => ({ ...t, day: day(0) })));
+  const tail = "((?:y|menos) (?:media|cuarto|pico|\\d{2}))?";
+  // Aproximadas: «a eso de las 9», «tipo 10 y media».
+  add(
+    new RegExp(
+      "\\b" +
+        approx +
+        " (?:las? )?(\\d{1,2})(?:(?: ?[:.h] ?)?(\\d{2}))?(?: ?hs?)?(?: " +
+        tail +
+        ")?" +
+        halfDay +
+        "\\b(?! ?(?:dias?|semanas?|meses|anos?))",
+      "g",
     ),
-    ...take(
-      new RegExp(
-        "\\blas? (\\d{1,2}) (y media|y cuarto|menos cuarto|y \\d{2})" +
-          afternoon +
-          "\\b",
-        "g",
-      ),
-      (m) =>
-        m[2] === "menos cuarto"
-          ? hour(String(Number(m[1]) - 1), "45", m[3])
-          : hour(
-              m[1],
-              m[2] === "y media"
-                ? "30"
-                : m[2] === "y cuarto"
-                  ? "15"
-                  : m[2].slice(2),
-              m[3],
-            ),
+    (m) => ({ options: spread(m[1], m[2] ?? m[3] ?? "00", m[4]), about: true }),
+  );
+  add(
+    new RegExp(
+      "\\b(?:las? )?(\\d{1,2})(?: ?[:.h] ?)?(\\d{2})(?: ?(?:hs?|horas))?" +
+        halfDay +
+        ",? (?:mas o menos|aprox(?:imadamente)?)\\b",
+      "g",
     ),
-    ...take(
-      new RegExp("\\b(\\d{1,2})(\\d{2})(?: ?hs?)?" + afternoon + "\\b", "g"),
-      (m) => hour(m[1], m[2], m[3]),
+    (m) => ({ options: spread(m[1], m[2], m[3]), about: true }),
+  );
+  // Escritas con sus minutos: son la hora del mensaje, en 24 horas.
+  const written = new RegExp(
+    "\\b(\\d{1,2}) ?[:.h] ?(\\d{2})(?: ?(?:hs?|horas))?" + halfDay + "\\b",
+    "g",
+  );
+  const packed = new RegExp(
+    "\\b(\\d{1,2})(\\d{2})(?: ?hs?)?" + halfDay + "\\b",
+    "g",
+  );
+  const exact = (m: RegExpMatchArray) => spread(m[1], m[2], m[3])[0] ?? "";
+  found.push(...take(written, exact));
+  // Dichas: «las 10 y cuarto», «las 11 menos 20».
+  add(
+    new RegExp(
+      "\\blas? (\\d{1,2}) ((?:y|menos) (?:media|cuarto|pico|\\d{2}))" +
+        halfDay +
+        "\\b",
+      "g",
     ),
-  ]);
-  for (const m of left().matchAll(/\b(?:(?:a )?las? \d{1,2}|\d{1,2} ?hs?)\b/g))
-    notes.push("En «" + m[0] + "» faltan los minutos.");
+    (m) => ({
+      options: spread(m[1], m[2], m[3]),
+      about: m[2] === "y pico",
+    }),
+  );
+  found.push(...take(packed, exact));
+  // Sin minutos: puede ser exacta o redondeada.
+  add(
+    new RegExp(
+      "\\b(?:(?:a )?las? (\\d{1,2})|(\\d{1,2}) ?hs?)" +
+        halfDay +
+        "\\b(?! ?(?:consultas?|casas?|deptos?|departamentos?|personas?))",
+      "g",
+    ),
+    (m) => ({ options: spread(m[1] ?? m[2], "00", m[3]), bare: true }),
+  );
+  const times = inOrder(found) as Time[];
 
   // Cada día acompaña a la hora más cercana. Si empata, manda el orden inicial:
   // «ayer 2340 hoy 0915» o «2340 ayer 0915 hoy».
   const suffix =
     times.length > 0 && days.length > 0 && times[0].at < days[0].at;
-  const named = times.map((t) => (nowWords.includes(t) ? [day(0)] : []));
+  const named = times.map((t) => (t.day ? [t.day] : []));
   for (const d of days) {
     const gaps = times.map((t) => (t.at > d.at ? t.at - d.end : d.at - t.end));
     const least = Math.min(...gaps);
@@ -230,7 +349,7 @@ function readTimes({ take, left }: Reader, notes: string[]) {
   }
   const dayFor = (i: number): string =>
     named[i].length ? only(named[i]) : i ? dayFor(i - 1) : "";
-  return { days, weekday, unclear, nowWords, times, named, dayFor };
+  return { days, weekday, unclear, times, named, dayFor };
 }
 
 function readChannels({ take }: Reader, role: string, notes: string[]) {
@@ -274,7 +393,7 @@ function readChannels({ take }: Reader, role: string, notes: string[]) {
 }
 
 /** Operación, inmueble y zona que se nombran sin ambigüedad. */
-function readSearch(rest: string) {
+export function readSearch(rest: string) {
   const temporary = /\b(?:temporario|temporaria|temporal)\b/.test(rest);
   const rent = /\b(?:alquiler|alquileres|alquilar|alquila)\b/.test(rest);
   const sale = /\b(?:venta|ventas|vender|compra|comprar)\b/.test(rest);
@@ -303,11 +422,12 @@ export function interpret(text: string, role: string): Draft {
   const source = reader(text, notes);
   const { take } = source;
   const isPending = take(pending, () => "x").length > 0;
+  if (skipFuture(source))
+    notes.push("La fecha futura no se guarda: no es cuándo llegó.");
 
   const {
     days,
     weekday,
-    nowWords,
     times,
     named,
     dayFor,
@@ -345,7 +465,14 @@ export function interpret(text: string, role: string): Draft {
   let first: number | undefined;
   let second: number | undefined;
   if (times.length === 1) {
-    if (context[0] === "end") second = 0;
+    // «10:30 mandé requisitos» empieza por la hora de la respuesta.
+    const leads =
+      !context[0] &&
+      !arrivals.length &&
+      verbs.length > 0 &&
+      !mentions.some((m) => m.at < times[0].at) &&
+      !/[a-z]/.test(rest.slice(0, times[0].at));
+    if (context[0] === "end" || leads) second = 0;
     else first = 0;
   } else if (times.length === 2) {
     if (context[0] === context[1] && context[0])
@@ -362,7 +489,7 @@ export function interpret(text: string, role: string): Draft {
   if (isPending && second !== undefined) {
     notes.push(
       "Dijiste que sigue pendiente, así que no usé las " +
-        times[second].value +
+        (times[second].said ?? times[second].value) +
         ".",
     );
     second = undefined;
@@ -375,16 +502,15 @@ export function interpret(text: string, role: string): Draft {
     unclear = true;
   }
   if (first !== undefined) {
-    draft.start.time = times[first].value;
     draft.start.day = dayFor(first) || (dated || unclear ? "" : day(0));
-    if (!dated && !unclear && !nowWords.includes(times[first]))
+    Object.assign(draft.start, settle(times[first], draft.start.day));
+    if (!dated && !unclear && !times[first].day)
       notes.push("No dijiste el día. Tomé hoy.");
   } else if (dated)
     draft.start.day =
       second === undefined && days.length === 1 ? days[0].value : "";
   else if (unclear) draft.start.day = "";
   if (second !== undefined) {
-    draft.end.time = times[second].value;
     const known = dayFor(second);
     const own = named[second].length > 0;
     // Un día heredado que daría una respuesta anterior al pedido no sirve.
@@ -392,10 +518,32 @@ export function interpret(text: string, role: string): Draft {
       !own &&
       first !== undefined &&
       known === draft.start.day &&
-      times[second].value < times[first].value;
+      (times[second].options?.at(-1) ?? times[second].value) <
+        times[first].value;
     draft.end.day = clash ? "" : known;
+    Object.assign(
+      draft.end,
+      settle(
+        times[second],
+        draft.end.day || (draft.start.day === day(0) ? day(0) : ""),
+        draft.start,
+      ),
+    );
     if (!clash && known && !own && known !== day(0))
       notes.push("Tomé el mismo día para la respuesta.");
+  }
+
+  // «A los 20 minutos» se suma a la llegada y también se confirma.
+  const lapse = rest.match(
+    /\b(?:a los (\d{1,3}) (?:minutos?|min)|(\d{1,3}) (?:minutos?|min) (?:despues|mas tarde))\b/,
+  );
+  if (lapse && second === undefined && draft.start.time && draft.start.day) {
+    const t = local(
+      fromInput(draft.start.day + "T" + draft.start.time) +
+        Number(lapse[1] ?? lapse[2]) * minute,
+    );
+    draft.end.day = t.slice(0, 10);
+    draft.end.hint = { said: lapse[0], options: [t.slice(11)], about: true };
   }
 
   // Hora desconocida
@@ -428,19 +576,21 @@ export function interpret(text: string, role: string): Draft {
     if (found.length > 1)
       notes.push("Nombraste más de una acción. Tomé la primera.");
     if (second !== undefined && !verbs.length)
-      notes.push("Tomé las " + times[second].value + " como la respuesta.");
+      notes.push(
+        times[second].said
+          ? "Tomé «" + times[second].said + "» como la respuesta."
+          : "Tomé las " + times[second].value + " como la respuesta.",
+      );
   }
 
   Object.assign(draft, readSearch(rest));
   draft.ref = source.labels.join(" ");
   if (/\b(?:duplicad[ao]|repetid[ao])\b/.test(rest)) draft.doubt = doubts[0];
 
-  return { ...draft, text, notes };
+  return { ...draft, text, notes, how: "texto" };
 }
 
 // Novedades sobre una ficha existente
-const future =
-  "(?:el |este |la |proximo |proxima )*(?:pasado manana|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|semana que viene|proxima semana|semana|\\d{1,2}[/-]\\d{1,2})(?: que viene)?(?: (?:a )?(?:las? )?\\d{1,2}(?:[:.]?\\d{2})?(?: ?hs?)?)?(?: (?:a|de|por) la (?:manana|tarde|noche))?";
 const gap = "(?:[\\w#]+ ){0,3}?";
 const stepWords: [RegExp, string][] = [
   [
@@ -475,7 +625,7 @@ const stepWords: [RegExp, string][] = [
     steps.waiting,
   ],
   [
-    /\b(?:me |nos )?(?:respondio|respondieron|contesto|contestaron|escribio|escribieron|volvio a (?:escribir|llamar|consultar)|llamo|llamaron|pregunto|preguntaron|aviso que|confirmo|pidio)\b/g,
+    /\b(?:me |nos )?(?:respondio|respondieron|contesto|contestaron|escribio|escribieron|volvio a (?:escribir|llamar|consultar|hablar|preguntar)|llamo|llamaron|pregunto|preguntaron|aviso que|confirmo|pidio)\b/g,
     steps.wrote,
   ],
   [
@@ -499,26 +649,12 @@ export type Update = {
 export function interpretUpdate(text: string, role: string): Update {
   const notes: string[] = [];
   const source = reader(text, notes);
-  const { take, cover, labels } = source;
+  const { take, labels } = source;
   const ids = [
     ...take(/\bas ?-? ?0*(\d{1,4})\b/g, (m) => m[1]),
     ...take(/\b(?:consulta|ficha) 0*(\d{1,3})\b(?! ?[:.h]\d)/g, (m) => m[1]),
   ];
-  // Una cita futura es contenido: no dice cuándo ocurrió el hecho.
-  let later = false;
-  for (const re of [
-    new RegExp("\\bvisita ()(" + future + ")\\b", "g"),
-    new RegExp("\\b(para )(" + future + ")\\b", "g"),
-    /()(\b(?:pasado )?manana\b(?: (?:a )?las? \d{1,2}(?:[:.]?\d{2})?)?)/g,
-  ])
-    for (const m of [...source.left().matchAll(re)]) {
-      const at = m.index! + m[0].length - m[2].length;
-      if (/\b(?:de|a|esta|por) la $|\besta $/.test(source.left().slice(0, at)))
-        continue;
-      cover(at, m.index! + m[0].length);
-      later = true;
-    }
-  if (later)
+  if (skipFuture(source))
     notes.push(
       "La fecha futura no se guarda. Va la hora en que lo coordinaron.",
     );
@@ -558,10 +694,10 @@ export function interpretUpdate(text: string, role: string): Update {
   const items = found.map((f) => {
     const item = newItem(f.value);
     if (f.time !== undefined) {
-      item.time.time = times[f.time].value;
       const known = dayFor(f.time);
       item.time.day =
         known || (days.length || weekday || unclear ? "" : day(0));
+      Object.assign(item.time, settle(times[f.time], item.time.day));
       if (known && !named[f.time].length && known !== day(0))
         notes.push("Tomé el mismo día para las " + times[f.time].value + ".");
     } else if (days.length || weekday || unclear)
@@ -588,11 +724,12 @@ export function interpretUpdate(text: string, role: string): Update {
           : (actionWords.find(([re]) => re.test(whole))?.[1] ?? ""),
       via,
       end: items[ours].time,
+      how: "texto",
       text,
     };
   }
   return {
-    draft: { items, result, via, text, notes },
+    draft: { items, result, via, text, notes, how: "texto" },
     reply,
     cues: {
       id: only(ids.map((i) => i.value.padStart(3, "0"))),

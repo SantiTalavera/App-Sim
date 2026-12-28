@@ -47,6 +47,13 @@ const dayName = (day: string) =>
     : day === yesterday()
       ? "Ayer"
       : day.split("-").reverse().join("/");
+const origins: Record<string, string> = {
+  texto: "contado en un texto",
+  chat: "leído de un chat",
+  captura: "leído de una captura",
+  lote: "cargado junto con otras",
+  tabla: "tomado de una planilla",
+};
 const fixable = (e: Hit) =>
   ["Arribo", "Acuse", "Pase", "H2", "Novedad", "Cierre"].includes(e.kind);
 
@@ -232,8 +239,14 @@ export function Detail({
                       {c.field}: {c.before} → {c.after}
                     </p>
                   ))}
-                  {(event.at === null || event.saved - event.at >= 60000) && (
-                    <p>Carga {label(event.saved, now)}</p>
+                  {(event.at === null ||
+                    event.saved - event.at >= 60000 ||
+                    origins[event.how ?? ""]) && (
+                    <p>
+                      Carga {label(event.saved, now)}
+                      {origins[event.how ?? ""] &&
+                        " · " + origins[event.how ?? ""]}
+                    </p>
                   )}
                   {fixes(event).map((f, n) => (
                     <p className="fixed" key={n}>

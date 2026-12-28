@@ -82,6 +82,8 @@ Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. 
 | `Hit.kind = "Novedad"` | Hito opcional: el interesado escribió, se le respondió, visita coordinada, se espera al interesado o queda por contactarlo. |
 | `Hit.kind = "Cierre"` | Resultado general elegido por una persona. Una novedad posterior reabre la ficha. |
 | `Hit.kind = "Corrección"` | Registro de una rectificación. `of` indica la posición del hecho y `changes` guarda campo, valor anterior y nuevo. `saved` es cuándo, `by` quién y `detail` el motivo. No es un hecho de la atención. |
+| `Hit.how` | Forma de carga: botones, texto, chat, captura, lote o tabla. Opcional. Describe el registro, no el canal de la consulta (`fuente_evento` parcial). |
+| `Hit.reason` = «Aproximada: cerca de las …» | Hora recordada sin precisión. `at` queda en `null` y no produce duración. |
 | `Hit.void` | Hecho anulado. Permanece en la ficha y se excluye de demoras y estados. |
 | Situación | No se guarda. `situation()` la deduce de H2, novedades y cierres válidos. La duda y el responsable son independientes. |
 | `Draft` | Borrador de captura. Se guarda aparte, por perfil y ficha, hasta confirmar. No es un registro del estudio ni integra `State`. El texto libre se descarta al guardar. |

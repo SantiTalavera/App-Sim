@@ -15,12 +15,19 @@ import {
   type Moment,
 } from "./model";
 
+/** Hora dicha sin precisión: se ofrece para confirmar, nunca se completa sola. */
+export type Hint = { said: string; options: string[]; about: boolean };
+/** La hora no se leyó con seguridad en una captura. */
+export const unseen = "la hora de la captura";
 export type TimeDraft = {
   day: string;
   time: string;
   dateOnly: boolean;
   reason: string;
+  hint?: Hint;
 };
+/** De dónde salió lo registrado. */
+export type How = "botones" | "texto" | "chat" | "captura" | "lote" | "tabla";
 export type Draft = {
   channel: string;
   start: TimeDraft;
@@ -37,6 +44,7 @@ export type Draft = {
   text: string;
   // null mientras el texto no se haya interpretado.
   notes: string[] | null;
+  how?: How;
 };
 export type Problem = { name: string; text: string };
 
@@ -106,6 +114,16 @@ export function moments(d: Draft, target?: Case) {
   return { start, end };
 }
 
+const near = "Aproximada: cerca de las ";
+/** Una hora aproximada conserva el día y no participa en ninguna duración. */
+export const approximate = (t: TimeDraft, time: string): TimeDraft => ({
+  ...t,
+  time: "",
+  dateOnly: true,
+  reason: near + time,
+});
+export const isNear = (reason: string) => reason.startsWith(near);
+
 /** Freno para lo que parece un teléfono o un mail. No detecta nombres. */
 export const personal = (ref: string) =>
   /@/.test(ref) || /\d(?:[\s().-]*\d){8}/.test(ref)
@@ -133,7 +151,7 @@ export function incomplete(
       name,
       text: t.time
         ? "Revisá la hora " + what + ". Van 4 números, por ejemplo 1015."
-        : "Falta la hora " + what + ".",
+        : (t.hint ? "Falta confirmar la hora " : "Falta la hora ") + what + ".",
     },
   ];
 }
@@ -225,18 +243,20 @@ export function record(
   target?: Case,
 ): Case {
   const { start, end } = moments(d, target);
+  const how = d.how ?? "botones";
   const events = target
     ? [...target.events]
-    : [hit("Arribo", start, role, d.channel)];
+    : [{ ...hit("Arribo", start, role, d.channel), how }];
   if (target || d.reply === "si")
-    events.push(
-      hit(
+    events.push({
+      ...hit(
         d.action === greeting ? "Acuse" : "H2",
         end,
         role,
         d.action + " · " + viaOf(d, role, target),
       ),
-    );
+      how,
+    });
   if (target) return { ...target, events };
   if (d.doubt) events.push(hit("Revisión", clock(), role, d.doubt));
   const last = Math.max(0, ...cases.map((x) => Number(x.id.slice(3))));

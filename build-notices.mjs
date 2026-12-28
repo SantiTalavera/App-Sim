@@ -6,6 +6,7 @@ for (const name of [
   "scheduler",
   "lucide-react",
   "@fontsource-variable/manrope",
+  "tesseract.js-core",
 ]) {
   const terms = await readFile("node_modules/" + name + "/LICENSE", "utf8");
   notices.push(name + "\n" + terms);

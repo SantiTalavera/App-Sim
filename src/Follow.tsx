@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Sparkles, X } from "lucide-react";
 import { channelName } from "./Capture";
+import {
+  isPasted,
+  readChat,
+  toAnswer,
+  toFollow,
+  type Chat,
+  type Pick as Marked,
+} from "./chat";
 import { Choices } from "./Choices";
 import {
   draftKey,
@@ -25,7 +33,9 @@ import {
   newItem,
   type FollowDraft,
 } from "./followup";
+import { Intake } from "./Intake";
 import { interpretUpdate } from "./interpret";
+import { Messages } from "./Messages";
 import {
   answer,
   channels,
@@ -61,6 +71,8 @@ type Props = {
   role: string;
   target: Case;
   initial?: FollowDraft;
+  /** Conversación ya leída que corresponde a esta ficha. */
+  chat?: Chat;
   save: (c: Case) => void;
   /** La frase describía la primera atención de una consulta pendiente. */
   answerWith: (draft: Draft) => void;
@@ -71,6 +83,7 @@ export function Follow({
   role,
   target,
   initial,
+  chat: given,
   save,
   answerWith,
   close,
@@ -80,12 +93,17 @@ export function Follow({
     () => initial ?? savedDraft(id, blankFollow()) ?? blankFollow(),
   );
   const [mode, setMode] = useState<Mode>(() =>
-    initial ? "tocar" : d.notes ? "escribir" : readMode(),
+    given ? "escribir" : initial ? "tocar" : d.notes ? "escribir" : readMode(),
   );
+  const [chat, setChat] = useState(given);
+  const marked = useRef<{ chat: Chat; pick: Marked }>(undefined);
   const [error, warn] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const empty = !d.items.length && !d.text;
-  useEffect(() => keepDraft(id, empty ? undefined : d), [d, id, empty]);
+  useEffect(
+    () => keepDraft(id, empty || isPasted(d.text) ? undefined : d),
+    [d, id, empty],
+  );
   const set = (patch: Partial<FollowDraft>) => {
     warn("");
     setDraft((old) => ({ ...old, ...patch }));
@@ -103,7 +121,25 @@ export function Follow({
     only.time.day === today();
 
   function read() {
-    if (!d.text.trim()) return warn("Escribí o dictá qué pasó.");
+    if (chat) {
+      const { chat: read, pick } = marked.current!;
+      if (target.owner === role && !answer(target) && pick.reply >= 0) {
+        keepDraft(id);
+        return answerWith(toAnswer(read, pick.reply));
+      }
+      const next = toFollow(read, pick);
+      const items = next.items.filter((i) => can.includes(i.step));
+      return items.length
+        ? set({ ...next, items })
+        : warn("Tocá el mensaje que querés registrar.");
+    }
+    if (!d.text.trim())
+      return warn("Escribí, dictá o pegá qué pasó, o elegí una captura.");
+    const messages = readChat(d.text);
+    if (messages.length) {
+      set({ text: "" });
+      return setChat({ messages, how: "chat" });
+    }
     const next = fit(interpretUpdate(d.text, role), target, role);
     if ("answer" in next) {
       keepDraft(id);
@@ -151,7 +187,7 @@ export function Follow({
         value={mode}
         options={[
           ["tocar", "Con botones"],
-          ["escribir", "Escribir o dictar"],
+          ["escribir", "Texto, chat o captura"],
         ]}
         change={(v) => {
           setMode(v as Mode);
@@ -160,31 +196,35 @@ export function Follow({
         }}
       />
       {asking ? (
-        <label>
-          Contá qué pasó con esta consulta
-          <textarea
-            name="text"
-            rows={3}
+        chat ? (
+          <Messages
+            chat={chat}
+            target={target}
+            change={(read, pick) => {
+              marked.current = { chat: read, pick };
+              warn("");
+            }}
+            discard={() => setChat(undefined)}
+          />
+        ) : (
+          <Intake
+            label="Contá qué pasó o traé la conversación"
             value={d.text}
             placeholder="Me respondió a las 1530 y coordinamos una visita"
-            onChange={(e) => set({ text: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                read();
-              }
-            }}
+            help="Escribí, dictá con el teclado o pegá mensajes copiados de WhatsApp. Solo lo importante. Se lee en este dispositivo; el dictado depende de tu teclado."
+            change={(text) => set({ text })}
+            enter={read}
+            found={setChat}
           />
-          <span className="help">
-            Solo lo importante. Sin nombres, teléfonos ni mensajes copiados.
-          </span>
-        </label>
+        )
       ) : (
         <>
           {d.notes && (
             <div className="reading">
               <p>
-                «{d.text}»
+                {d.text
+                  ? "«" + d.text + "»"
+                  : "Leído de la conversación. Los mensajes no se guardan."}
                 <button
                   type="button"
                   onClick={() => {
@@ -192,7 +232,7 @@ export function Follow({
                     set({ notes: null });
                   }}
                 >
-                  Editar texto
+                  {chat ? "Volver a los mensajes" : "Editar texto"}
                 </button>
               </p>
               <ul>

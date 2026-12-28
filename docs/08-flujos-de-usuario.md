@@ -43,7 +43,11 @@ flowchart TD
 
 **Varias consultas seguidas.** **Guardar y cargar otra** repite el canal y el día, y deja vacía la hora. **Corregir** reabre la última carga. Si cerrás a mitad de camino o cambiás de aplicación, **Nueva** recupera lo que habías empezado.
 
-**Escribir o dictar.** Escribí una frase o usá el micrófono del teclado. **Completar la ficha** propone los datos y enumera lo que supuso y lo que falta. Lo ambiguo queda vacío. Nada se guarda hasta confirmar. Evitá nombres, teléfonos y mensajes copiados.
+**Texto, chat o captura.** Escribí una frase, usá el micrófono del teclado, pegá mensajes copiados o elegí una captura. **Completar la ficha** propone los datos y enumera lo que supuso y lo que falta. Una hora aproximada se confirma con un toque y nunca genera una demora. Nada se guarda hasta confirmar.
+
+**Conversación.** Se marcan la llegada y la primera respuesta concreta. Tocá otro mensaje para cambiarlas. Los saludos, los mensajes automáticos y los avisos de derivación se saltean. Si el pedido ya estaba cargado, elegí la ficha sugerida para sumar solo lo nuevo.
+
+**Varias juntas.** `10:15 alquiler, respondí 10:30. 11:20 venta, pendiente.` abre una lista. Solo se guardan las marcadas. Las filas de una planilla llegan sin marcar, porque pueden ser solo un clic.
 
 **Atención previa al pase.** Si al asesor le figura un pase a las 10:02 e intenta registrar su atención a las 10:01, el formulario pide revisar la secuencia. Si quien atendió fue la oficina antes de derivar, conservá esa evidencia y marcá la duda.
 
@@ -53,7 +57,7 @@ flowchart TD
 
 **Seguimiento opcional.** En una consulta respondida tocá **Novedad**, elegí qué pasó y **Fue ahora, guardar**, o indicá la hora. **Terminó la atención** pide un resultado general. **Retomar** la reabre sin cambiar el arribo ni la primera atención.
 
-**Contar una novedad.** Escribí `el del departamento respondió 1530` en el cuadro de búsqueda y elegí la ficha. Dentro de una ficha, usá **Escribir o dictar**. Una fecha futura, como la de una visita, no se toma como hora del hecho.
+**Contar una novedad.** Escribí `el del departamento respondió 1530` en el cuadro de búsqueda y elegí la ficha. Dentro de una ficha, usá **Texto, chat o captura**. Una fecha futura, como la de una visita, no se toma como hora del hecho.
 
 **Corregir.** El lápiz junto a cada hecho cambia hora, canal o clasificación. Si una respuesta era solo un saludo, elegí **Solo saludar o avisar** y la consulta vuelve a quedar por responder. **Anular** sirve para un hecho cargado en la consulta equivocada. El valor anterior queda a la vista.
 

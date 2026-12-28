@@ -27,7 +27,9 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
 import "./style.css";
+import type { Table } from "./batch";
 import { Capture } from "./Capture";
+import type { Chat } from "./chat";
 import {
   asMoment,
   clearDrafts,
@@ -55,7 +57,9 @@ import {
   type FollowDraft,
 } from "./followup";
 import { Follow } from "./Follow";
+import { arrive, install } from "./install";
 import { interpret, interpretUpdate } from "./interpret";
+import { Several } from "./Several";
 import {
   answer,
   clock,
@@ -86,6 +90,7 @@ import {
 const tabs = ["Por responder", "Respondidas", "Terminadas"];
 const names = {
   new: "Nueva consulta",
+  several: "Varias consultas",
   answer: "Registrar atención",
   follow: "Novedad",
   fix: "Corregir",
@@ -101,6 +106,9 @@ type Session = {
   id: number;
   fromList?: boolean;
   initial?: Draft;
+  batch?: { drafts: Draft[]; table?: Table };
+  incoming?: { text: string; files: File[] };
+  chat?: Chat;
   follow?: FollowDraft;
   /** Hecho a corregir. Sin valor, los datos de la consulta. */
   index?: number;
@@ -181,6 +189,9 @@ function App() {
     if (modal) ref.current?.showModal();
     else ref.current?.close();
   }, [modal]);
+  useEffect(() => {
+    void arrive().then((incoming) => incoming && show("new", incoming));
+  }, []);
   const mine = db.cases.filter((x) => x.owner === role);
   const known = db.cases.filter((x) => involves(x, role));
   // Un solo cuadro: busca, o lee una novedad y pide elegir la ficha.
@@ -271,6 +282,33 @@ function App() {
     setLast({ after, undo });
     setModal(null);
   }
+  /** Guarda en un paso solo las candidatas marcadas. */
+  function saveSeveral(drafts: Draft[]) {
+    const cases = drafts.reduce(
+      (all, d) => [record(d, role, all), ...all],
+      db.cases,
+    );
+    const after = { ...db, cases };
+    keepDraft(draftKey(role));
+    setNow(clock());
+    save(after);
+    view();
+    toast(
+      drafts.length === 1
+        ? "Guardé una consulta"
+        : "Guardé " + drafts.length + " consultas",
+    );
+    setLast({
+      after,
+      undo: () => {
+        save(db);
+        toast("");
+        setLast(undefined);
+        show("several", { batch: session.batch });
+      },
+    });
+    setModal(null);
+  }
   /** Elegir una ficha con una novedad escrita abre la propuesta para revisar. */
   function choose(c: Case) {
     setFocus(c.id);
@@ -284,9 +322,10 @@ function App() {
       show("answer", { fromList: true, initial: next.answer });
     else show("follow", { fromList: true, follow: next.follow });
   }
-  function resume(c: Case, draft: Draft) {
+  function resume(c: Case, draft: Draft, chat?: Chat) {
     keepDraft(draftKey(role));
     setFocus(c.id);
+    if (chat) return show("follow", { chat });
     const item = { ...newItem(steps.wrote), time: draft.start };
     show("follow", {
       follow: { ...blankFollow(), items: [item], via: draft.channel },
@@ -684,8 +723,30 @@ function App() {
             initial={session.initial}
             carry={session.carry}
             notice={session.notice}
+            incoming={session.incoming}
+            several={(drafts, table) =>
+              show("several", { batch: { drafts, table } })
+            }
+            asUpdate={(text) => {
+              keepDraft(draftKey(role));
+              setModal(null);
+              view();
+              filter(text);
+            }}
             save={capture}
             resume={resume}
+            close={() => setModal(null)}
+          />
+        )}
+        {modal === "several" && session.batch && (
+          <Several
+            key={session.id}
+            role={role}
+            cases={known}
+            drafts={session.batch.drafts}
+            ignored={session.batch.table?.ignored}
+            skipped={session.batch.table?.skipped}
+            save={saveSeveral}
             close={() => setModal(null)}
           />
         )}
@@ -695,6 +756,7 @@ function App() {
             role={role}
             target={item}
             initial={session.follow}
+            chat={session.chat}
             save={(c) =>
               saveCase(
                 c,
@@ -726,6 +788,7 @@ function App() {
         )}
         {modal &&
           modal !== "new" &&
+          modal !== "several" &&
           modal !== "answer" &&
           modal !== "follow" &&
           modal !== "fix" && (
@@ -842,7 +905,8 @@ function App() {
                   <ol>
                     <li>
                       Tocá Nueva y registrá una consulta con sus horas reales.
-                      En Escribir o dictar podés contarla en una frase.
+                      En Texto, chat o captura podés contarla en una frase,
+                      pegar mensajes o elegir una captura.
                     </li>
                     <li>
                       Abrí una consulta pendiente, elegí Derivar y seleccioná
@@ -903,3 +967,4 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+install();

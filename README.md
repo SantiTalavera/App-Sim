@@ -23,7 +23,9 @@ Los arribos permiten estudiar la demanda y evaluar los tiempos entre pedidos com
 
 [Reproducir el ejemplo paso a paso](docs/08-flujos-de-usuario.md) · [Entender cómo se calcula la demora](docs/02-modelo-conceptual.md)
 
-**Dos formas de carga.** «Con botones» pide pocos toques y la hora en cuatro números (`1015`). «Escribir o dictar» lee una nota breve, como `WhatsApp alquiler 1015 1028 envié requisitos`, y completa la misma ficha para revisarla antes de guardar. La lectura ocurre en el navegador.
+**Dos formas de carga.** «Con botones» pide pocos toques y la hora en cuatro números (`1015`). «Texto, chat o captura» acepta una frase (`WhatsApp alquiler 1015, respondí 1028`), mensajes copiados de WhatsApp, una captura, varias consultas juntas o celdas de una planilla. Siempre propone una ficha para revisar antes de guardar. La lectura ocurre en el navegador y no conserva mensajes ni imágenes. El dictado depende del teclado del teléfono.
+
+**Capturas, en etapa experimental.** Necesitan abrir la aplicación con `npm run dev` o `npm run preview`. El archivo suelto `dist/index.html` no puede cargar el lector. Las horas que no se leen con seguridad se preguntan.
 
 **Después de responder.** El cuadro de búsqueda encuentra una consulta por su seña, su código o la hora del primer mensaje (`1012`). También lee novedades, como `el del departamento respondió 1530`, y siempre pide elegir la ficha. El seguimiento es opcional. El lápiz corrige un dato y conserva el valor anterior.
 

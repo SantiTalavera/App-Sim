@@ -22,6 +22,12 @@ flowchart TD
 | [src/draft.ts](../src/draft.ts) | Borrador único de captura, validaciones, orden temporal y operación de registro. |
 | [src/Capture.tsx](../src/Capture.tsx) y [src/Choices.tsx](../src/Choices.tsx) | Pantalla de alta y de atención, y botones de opción. |
 | [src/interpret.ts](../src/interpret.ts) | Lectura local de una nota breve o de una novedad. Devuelve un borrador y sus dudas. |
+| [src/spoken.ts](../src/spoken.ts) | Horas dichas en palabras llevadas a números. |
+| [src/chat.ts](../src/chat.ts) y [src/Messages.tsx](../src/Messages.tsx) | Lectura de mensajes pegados o de una captura, propuesta de llegada y de primera respuesta, y revisión. |
+| [src/ocr.ts](../src/ocr.ts) | Lector experimental de capturas con Tesseract.js, sin servicios externos. |
+| [src/batch.ts](../src/batch.ts) y [src/Several.tsx](../src/Several.tsx) | Varias consultas en un texto o una planilla, y elección de cuáles guardar. |
+| [src/Intake.tsx](../src/Intake.tsx) | Entrada única: escribir, pegar, arrastrar o elegir un archivo. |
+| [src/install.ts](../src/install.ts) y [public/](../public) | Instalación, uso sin conexión y recepción de lo compartido desde el teléfono. |
 | [src/followup.ts](../src/followup.ts) | Reglas de novedades, correcciones y unión de fichas duplicadas. |
 | [src/find.ts](../src/find.ts) | Búsqueda, fichas compatibles con una novedad y posibles repetidas. |
 | [src/Detail.tsx](../src/Detail.tsx), [src/Follow.tsx](../src/Follow.tsx) y [src/Fix.tsx](../src/Fix.tsx) | Ficha con historial, registro de novedades y correcciones. |
@@ -34,6 +40,8 @@ flowchart TD
 ### Cómo se suma una forma de carga
 
 Toda modalidad produce un `Draft`. La persona lo revisa en la misma pantalla, `problems` lista lo que impide guardar y `record` abre la ficha o agrega el hecho. Una modalidad nueva solo necesita proponer un borrador y explicar sus dudas. No valida ni guarda por su cuenta.
+
+Los mensajes y las imágenes permanecen en memoria hasta proponer el borrador. No pasan al borrador guardado ni a la ficha. El lector de capturas se copia a `dist/ocr` al compilar y se descarga la primera vez que alguien elige una captura (unos 6 MB). Cada hora se lee dos veces. Si las lecturas difieren, la persona elige. Compartir desde el teléfono, instalar y abrir sin conexión requieren HTTPS o `localhost`.
 
 ### Qué se guarda y qué se deduce
 

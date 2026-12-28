@@ -1,6 +1,6 @@
 // Recuperar una ficha: por seña, código, hora del primer mensaje o características.
 import { asMoment, today, yesterday, type Draft } from "./draft";
-import { plain, type Update } from "./interpret";
+import { type Update } from "./interpret";
 import {
   dayOf,
   lastMove,
@@ -10,6 +10,7 @@ import {
   situation,
   type Case,
 } from "./model";
+import { plain } from "./spoken";
 
 const unset = "Sin determinar";
 function terms(c: Case) {

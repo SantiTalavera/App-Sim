@@ -19,10 +19,22 @@ import {
   type Draft,
   type Mode,
 } from "./draft";
+import { readTable, splitBatch, type Table } from "./batch";
+import {
+  isPasted,
+  readChat,
+  toAnswer,
+  toDraft,
+  type Chat,
+  type Pick as Marked,
+} from "./chat";
 import { Choices } from "./Choices";
 import { EventTime } from "./EventTime";
 import { lookSame, similar } from "./find";
-import { interpret } from "./interpret";
+import { fit } from "./followup";
+import { Intake } from "./Intake";
+import { interpret, interpretUpdate } from "./interpret";
+import { Messages } from "./Messages";
 import {
   actions,
   channels,
@@ -36,6 +48,7 @@ import {
   zones,
   type Case,
 } from "./model";
+import { plain } from "./spoken";
 
 export const channelOptions: [string, string][] = [
   [channels[0], "WhatsApp oficina"],
@@ -51,6 +64,8 @@ export const actionOptions: [string, string][] = [
   [greeting, "Solo saludar o avisar"],
 ];
 const unset = "Sin determinar";
+/** «El de la casa volvió a escribir» habla de algo ya cargado. */
+const later = /\b(?:volvio|volvieron) a\b|\bconfirmo que\b|^(?:el|la|lo) del? /;
 export const channelName = (c: string) =>
   channelOptions.find(([v]) => v === c)?.[1] ?? c;
 
@@ -66,30 +81,58 @@ type Props = {
   notice?: { text: string; undo: () => void };
   save: (draft: Draft, again: boolean) => void;
   /** Decidió que no es nueva: sigue en la ficha existente. */
-  resume: (c: Case, draft: Draft) => void;
+  resume: (c: Case, draft: Draft, chat?: Chat) => void;
+  /** Una candidata de una carga múltiple: se devuelve sin registrar. */
+  nested?: boolean;
+  /** Lo que llegó compartido desde otra aplicación. */
+  incoming?: { text: string; files: File[] };
+  /** El texto o la planilla traía varias consultas. */
+  several?: (drafts: Draft[], table?: Table) => void;
+  /** Hablaba de una consulta que ya estaba. */
+  asUpdate?: (text: string) => void;
   close: () => void;
 };
 
 export function Capture(props: Props) {
-  const { role, cases, target, initial, carry, notice, save, resume, close } =
-    props;
+  const {
+    role,
+    cases,
+    target,
+    initial,
+    carry,
+    notice,
+    nested,
+    incoming,
+    several,
+    asUpdate,
+    save,
+    resume,
+    close,
+  } = props;
   const id = draftKey(role, target);
   const fresh = () => ({ ...blank(ownWhatsApp(role)), ...carry });
   const [recovered, setRecovered] = useState(
-    () => !initial && !!savedDraft(id, blank()),
+    () => !initial && !incoming && !!savedDraft(id, blank()),
   );
-  const [d, setDraft] = useState<Draft>(
-    () => initial ?? savedDraft(id, blank()) ?? fresh(),
+  const [d, setDraft] = useState<Draft>(() =>
+    incoming
+      ? { ...fresh(), text: incoming.text }
+      : (initial ?? savedDraft(id, blank()) ?? fresh()),
   );
   const [mode, setMode] = useState<Mode>(() =>
-    target
-      ? "tocar"
-      : initial
-        ? initial.notes
-          ? "escribir"
-          : "tocar"
-        : readMode(),
+    incoming
+      ? "escribir"
+      : target || nested
+        ? "tocar"
+        : initial
+          ? initial.notes
+            ? "escribir"
+            : "tocar"
+          : readMode(),
   );
+  // La conversación vive solo acá: al cerrar, desaparece.
+  const [chat, setChat] = useState<Chat>();
+  const marked = useRef<{ chat: Chat; pick: Marked }>(undefined);
   const [error, warn] = useState("");
   const [extra, showExtra] = useState(
     d.type !== unset || d.zone !== unset || !!d.doubt,
@@ -99,8 +142,9 @@ export function Capture(props: Props) {
   const pristine = useRef(!initial && !recovered);
   useEffect(() => {
     // Una apertura sin cambios no deja borrador.
-    if (!pristine.current) keepDraft(id, touched ? d : undefined);
-  }, [d, id, touched]);
+    if (!pristine.current && !nested)
+      keepDraft(id, touched && !isPasted(d.text) ? d : undefined);
+  }, [d, id, touched, nested]);
 
   const set = (patch: Partial<Draft>) => {
     pristine.current = false;
@@ -116,12 +160,40 @@ export function Capture(props: Props) {
   const same = target ? 0 : lookSame(d, cases);
   const known = (m: typeof start) => m.at === null || Number.isFinite(m.at);
 
-  function read() {
-    if (!d.text.trim()) return warn("Escribí o dictá qué pasó.");
-    const next = interpret(d.text, role);
+  function propose(next: Draft) {
     set(next);
     showExtra(next.type !== unset || next.zone !== unset || !!next.doubt);
     form.current?.parentElement?.scrollTo(0, 0);
+  }
+  function read() {
+    if (chat) {
+      const { chat: read, pick } = marked.current!;
+      if (target)
+        return pick.reply < 0
+          ? warn("Tocá el mensaje con la primera respuesta.")
+          : propose(toAnswer(read, pick.reply));
+      return pick.arrival < 0
+        ? warn("Tocá el mensaje con el pedido.")
+        : propose(toDraft(read, pick, role));
+    }
+    if (!d.text.trim())
+      return warn("Escribí, dictá o pegá qué pasó, o elegí una captura.");
+    const messages = readChat(d.text);
+    if (messages.length) {
+      set({ text: "" });
+      return setChat({ messages, how: "chat" });
+    }
+    if (target) {
+      const next = fit(interpretUpdate(d.text, role), target, role);
+      return "answer" in next
+        ? propose(next.answer)
+        : warn("No encontré una respuesta. Contá qué hiciste y a qué hora.");
+    }
+    const table = readTable(d.text);
+    if (table?.drafts.length) return several?.(table.drafts, table);
+    const batch = splitBatch(d.text, role);
+    if (batch.length) return several?.(batch);
+    propose(interpret(d.text, role));
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -171,7 +243,13 @@ export function Capture(props: Props) {
   return (
     <form ref={form} className="capture" onSubmit={submit} noValidate>
       <div className="modalHead">
-        <h2 id="heading">{target ? "Registrar atención" : "Nueva consulta"}</h2>
+        <h2 id="heading">
+          {target
+            ? "Registrar atención"
+            : nested
+              ? "Revisar consulta"
+              : "Nueva consulta"}
+        </h2>
         <button type="button" aria-label="Cerrar" onClick={close}>
           <X />
         </button>
@@ -205,7 +283,7 @@ export function Capture(props: Props) {
           </button>
         </p>
       )}
-      {!target && (
+      {!nested && (
         <Choices
           name="mode"
           label="Forma de carga"
@@ -213,48 +291,72 @@ export function Capture(props: Props) {
           value={mode}
           options={[
             ["tocar", "Con botones"],
-            ["escribir", "Escribir o dictar"],
+            ["escribir", "Texto, chat o captura"],
           ]}
           change={(v) => {
             setMode(v as Mode);
-            keepMode(v as Mode);
+            if (!target) keepMode(v as Mode);
             warn("");
           }}
         />
       )}
-      {mode === "escribir" && !target && asking && (
-        <label>
-          Contá qué pasó, con las horas
-          <textarea
-            name="text"
-            rows={3}
-            value={d.text}
-            placeholder="WhatsApp alquiler 1015, respondí 1028, envié requisitos"
-            onChange={(e) => set({ text: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                read();
-              }
-            }}
-          />
-          <span className="help">
-            Para dictar, usá el micrófono del teclado. No pongas nombres ni
-            teléfonos.
-          </span>
-        </label>
+      {asking && !chat && (
+        <Intake
+          label={
+            target
+              ? "Contá qué hiciste o traé la conversación"
+              : "Contá qué pasó o traé la conversación"
+          }
+          value={d.text}
+          files={incoming?.files}
+          placeholder={
+            target
+              ? "Le mandé los requisitos a las 1028"
+              : "WhatsApp alquiler 1015, respondí 1028, envié requisitos"
+          }
+          help="Escribí, dictá con el teclado o pegá mensajes copiados de WhatsApp. También varias consultas juntas. Se lee en este dispositivo; el dictado depende de tu teclado."
+          change={(text) => set({ text })}
+          enter={read}
+          found={setChat}
+        />
       )}
-      {(mode === "escribir" || target) && d.notes && (
+      {asking && chat && (
+        <Messages
+          chat={chat}
+          target={target}
+          change={(read, pick) => {
+            marked.current = { chat: read, pick };
+            warn("");
+          }}
+          discard={() => {
+            setChat(undefined);
+            marked.current = undefined;
+          }}
+        />
+      )}
+      {(mode === "escribir" || target || nested) && d.notes && (
         <div className="reading">
           <p>
-            «{d.text}»
-            {!target && (
+            {d.text
+              ? "«" + d.text + "»"
+              : d.how === "tabla"
+                ? "Leído de una planilla."
+                : "Leído de la conversación. Los mensajes no se guardan."}
+            {mode === "escribir" && (d.text || chat) && (
               <button type="button" onClick={() => set({ notes: null })}>
                 <Pencil size={14} />
-                Editar texto
+                {chat ? "Volver a los mensajes" : "Editar texto"}
               </button>
             )}
           </p>
+          {asUpdate && !target && later.test(plain(d.text)) && (
+            <p>
+              Parece una novedad.
+              <button type="button" onClick={() => asUpdate(d.text)}>
+                Buscar la consulta ya cargada
+              </button>
+            </p>
+          )}
           <ul>
             {[...d.notes, ...left.map((p) => p.text)].map((n) => (
               <li key={n}>{n}</li>
@@ -321,14 +423,14 @@ export function Capture(props: Props) {
                       : "Del inmueble o del aviso. Sin nombres ni teléfonos.")}
                 </span>
               </label>
-              {twins.length > 0 && (
+              {twins.length > 0 && !nested && (
                 <div className="twins">
                   <p>¿Ya estaba cargada? Si es el mismo pedido, seguí ahí.</p>
                   {twins.map((c) => (
                     <button
                       type="button"
                       key={c.id}
-                      onClick={() => resume(c, d)}
+                      onClick={() => resume(c, d, marked.current?.chat)}
                     >
                       <b>{nameOf(c)}</b>
                       <span>
@@ -511,11 +613,13 @@ export function Capture(props: Props) {
             {asking ? <Sparkles /> : <Check />}
             {asking
               ? "Completar la ficha"
-              : target
-                ? "Guardar atención"
-                : "Guardar consulta"}
+              : nested
+                ? "Listo"
+                : target
+                  ? "Guardar atención"
+                  : "Guardar consulta"}
           </button>
-          {!target && !asking && (
+          {!target && !nested && !asking && (
             <button className="outline again" value="otra">
               Guardar y cargar otra
             </button>
