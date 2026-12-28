@@ -10,12 +10,14 @@ La unidad de trabajo es una consulta que puede pasar por varias manos. La prueba
 
 | ID | Comportamiento esperado | Estado en D02 |
 | --- | --- | --- |
-| RF01 | Abrir una ficha con el canal y el momento del pedido. Distinguir hora real y hora de carga. | Local. Admite alta junto con H2. |
-| RF02 | Pasar la misma ficha a otro responsable. El aviso opcional deja la espera abierta. | Local. El pase cambia el perfil propietario y conserva el código. |
+| RF01 | Abrir una ficha con el canal y el momento del pedido. Distinguir hora real y hora de carga. | Local. Admite alta junto con H2, cargas seguidas y una nota de texto que se revisa antes de guardar. La hora nunca se completa sin una acción explícita. |
+| RF02 | Pasar la misma ficha a otro responsable. El aviso opcional deja la espera abierta. | Local. Admite varios pases, también después de H2. Quien recibió o derivó puede encontrar la ficha y avisar que el interesado volvió a escribir. |
 | RF03 | Registrar la primera acción efectiva, el canal y su hora. Mostrar la demora en el historial. | Local. Se admiten tres acciones. Se presenta la demora o se indica qué falta. El responsable actual debe revisar cualquier atención anterior al pase. |
-| RF04 | Identificar dudas, conservar la ficha y resolverlas con trazabilidad. | Parcial. Permite marcar y quitar una duda. Falta corregir valores preservando versiones. |
+| RF04 | Identificar dudas, conservar la ficha y resolverlas con trazabilidad. | Local. La duda no cambia la bandeja. Se corrigen hora, canal, clasificación y datos conservando valor anterior, autor, momento y motivo. El destino de un pase no se corrige: se deriva de nuevo o se marca una duda. |
 | RF05 | Distinguir cero pedidos, cobertura parcial y falta de verificación. | Parcial. El cierre resume el día del perfil sin tramos por canal. |
-| RF06 | Resolver duplicados, horas inciertas, pérdida de seguimiento y censura al corte. | Parcial. Arribo y H2 admiten fecha sin hora y motivo. La resolución de duplicados, el seguimiento y la censura siguen pendientes. |
+| RF06 | Resolver duplicados, horas inciertas, pérdida de seguimiento y censura al corte. | Parcial. Se avisa si otra ficha propia tiene el mismo canal y una hora casi igual. Arribo y H2 admiten fecha sin hora y motivo. Una ficha duplicada se une a la principal y se puede separar. La censura al corte sigue pendiente. |
+| RF09 | Reconocer y recuperar una consulta sin duplicarla. | Local. Seña opcional, búsqueda por código, hora, fecha o características, y sugerencias al cargar una nueva. |
+| RF10 | Registrar de forma opcional qué pasó después de H2, terminar y retomar. | Local. Sin efecto sobre arribo ni H2. También desde una frase, con elección obligatoria de la ficha. |
 | RF07 | Recuperar un episodio compartido desde distintas cuentas y dispositivos autorizados. | Pendiente. El selector local solo permite ensayar la navegación. |
 | RF08 | Conciliar fuentes y exportar eventos y una vista analítica con una fila por episodio elegible. | Pendiente. Faltan vinculación, consolidación y exportación. |
 

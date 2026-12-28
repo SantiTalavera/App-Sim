@@ -1,72 +1,157 @@
-import { clock, fromInput, local, type Moment } from "./model";
+import { Clock3 } from "lucide-react";
+import {
+  asMoment,
+  nowTime,
+  tidy,
+  today,
+  validTime,
+  yesterday,
+  type TimeDraft,
+} from "./draft";
+import { clock } from "./model";
+import { Choices } from "./Choices";
 
-export const currentTime = () => ({
-  value: local(clock()),
-  dateOnly: false,
-  reason: "",
-});
-type Draft = ReturnType<typeof currentTime>;
-export function asMoment(draft: Draft): Moment {
-  return draft.dateOnly
-    ? { at: null, day: draft.value.slice(0, 10), reason: draft.reason }
-    : { at: fromInput(draft.value) };
-}
+const reasons = [
+  "Hora no visible",
+  "Sin acceso al registro",
+  "No recuerdo la hora",
+  "Los horarios no coinciden",
+];
 
 type Props = {
   name: string;
-  event: string;
-  draft: Draft;
-  change: (next: Draft) => void;
+  legend: string;
+  draft: TimeDraft;
+  /** Día vigente: puede deducirse de la llegada aunque nadie lo haya tocado. */
+  day?: string;
+  exact?: boolean;
+  change: (next: TimeDraft) => void;
 };
 
-export function EventTime({ name, event, draft, change }: Props) {
-  const { value, dateOnly, reason } = draft;
+export function EventTime({
+  name,
+  legend,
+  draft,
+  day = draft.day,
+  exact,
+  change,
+}: Props) {
+  const quick = day === today() ? "hoy" : day === yesterday() ? "ayer" : "otra";
+  const { at } = asMoment({ ...draft, day });
+  const future = at !== null && at > clock();
+  const wrong = draft.time.length === 5 && !validTime(draft.time);
   return (
-    <div className="eventTime">
-      <label>
-        {dateOnly ? "Fecha" : "Fecha y hora"} {event}
+    <fieldset className="eventTime">
+      <legend>{legend}</legend>
+      <Choices
+        name={name + "Day"}
+        label="Día"
+        value={day && quick}
+        options={[
+          ["hoy", "Hoy"],
+          ["ayer", "Ayer"],
+          ["otra", "Otra fecha"],
+        ]}
+        change={(v) =>
+          change({
+            ...draft,
+            day:
+              v === "hoy"
+                ? today()
+                : v === "ayer"
+                  ? yesterday()
+                  : // Anteayer es solo el punto de partida del calendario.
+                    dayBeforeYesterday(),
+          })
+        }
+      />
+      {day && quick === "otra" && (
         <input
-          name={name}
-          required
-          type={dateOnly ? "date" : "datetime-local"}
-          value={dateOnly ? value.slice(0, 10) : value}
-          onChange={(e) => change({ ...draft, value: e.target.value })}
-        />
-      </label>
-      <label className="tick">
-        <input
-          type="checkbox"
-          name={name + "DateOnly"}
-          checked={dateOnly}
+          type="date"
+          name={name + "Date"}
+          aria-label="Fecha"
+          max={today()}
+          value={day}
           onChange={(e) =>
-            change({
-              ...draft,
-              dateOnly: e.target.checked,
-              value: !e.target.checked && !value.includes("T") ? "" : value,
-            })
+            e.target.value && change({ ...draft, day: e.target.value })
           }
         />
-        Solo conozco la fecha
-      </label>
-      {dateOnly && (
-        <label>
-          ¿Por qué falta la hora?
-          <select
-            required
-            name={name + "Reason"}
-            value={reason}
-            onChange={(e) => change({ ...draft, reason: e.target.value })}
+      )}
+      {draft.dateOnly ? (
+        <Choices
+          name={name + "Reason"}
+          label="¿Por qué falta la hora?"
+          showLabel
+          value={draft.reason}
+          options={reasons.map((r) => [r, r])}
+          change={(reason) => change({ ...draft, reason })}
+        />
+      ) : (
+        <div className="clock">
+          <input
+            name={name}
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="hh:mm"
+            aria-label={legend + " Hora, 4 números"}
+            aria-invalid={wrong || future}
+            value={draft.time}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => {
+              const raw = e.target.value.replace(/[^\d:.]/g, "").slice(0, 5);
+              change({
+                ...draft,
+                time: /^\d{4}$/.test(raw) ? tidy(raw) : raw,
+              });
+            }}
+            onBlur={() =>
+              tidy(draft.time) !== draft.time &&
+              change({ ...draft, time: tidy(draft.time) })
+            }
+          />
+          <button
+            type="button"
+            className="outline"
+            onClick={() => change(nowTime())}
           >
-            <option disabled value="">
-              Elegí el motivo
-            </option>
-            <option>Hora no visible</option>
-            <option>Sin acceso al registro</option>
-            <option>No recuerdo la hora</option>
-            <option>Los horarios no coinciden</option>
-          </select>
+            <Clock3 />
+            Ahora
+          </button>
+        </div>
+      )}
+      {wrong && !draft.dateOnly && (
+        <p className="error">Esa hora no existe. Van 4 números, como 1015.</p>
+      )}
+      {future && !draft.dateOnly && (
+        <p className="error fix">
+          Esa hora todavía no pasó.
+          {day === today() && (
+            <button
+              type="button"
+              onClick={() => change({ ...draft, day: yesterday() })}
+            >
+              Fue ayer
+            </button>
+          )}
+        </p>
+      )}
+      {!exact && (
+        <label className="tick">
+          <input
+            type="checkbox"
+            name={name + "DateOnly"}
+            checked={draft.dateOnly}
+            onChange={(e) => change({ ...draft, dateOnly: e.target.checked })}
+          />
+          No sé la hora
         </label>
       )}
-    </div>
+    </fieldset>
   );
+}
+
+function dayBeforeYesterday() {
+  const d = new Date(yesterday() + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }

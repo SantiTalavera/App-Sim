@@ -37,6 +37,28 @@ export const doubts = [
   "Hora por verificar",
   "Seguimiento incompleto",
 ];
+// Novedades: hitos opcionales después del arribo. No son cada mensaje.
+export const steps = {
+  wrote: "El interesado escribió",
+  did: "Se le respondió",
+  visit: "Visita coordinada",
+  waiting: "Se espera al interesado",
+  todo: "Queda por contactarlo",
+};
+// El silencio no es un resultado: «Sin más noticias» no afirma que desistió.
+export const results = [
+  "Se le dio la información",
+  "Quedó en una visita",
+  "Siguió el proceso comercial",
+  "Desistió y lo dijo",
+  "Sin más noticias",
+  "Otro resultado",
+];
+export const unanswered = [
+  "Desistió y lo dijo",
+  "Decidimos no atenderla",
+  "Otro resultado",
+];
 export const zones = [
   "Sin determinar",
   "La Plata",
@@ -93,11 +115,26 @@ export function duration(start: Moment, end: Moment) {
   return elapsed(end.at - start.at);
 }
 export type Hit = Moment & {
-  kind: "Arribo" | "Acuse" | "Pase" | "H2" | "Revisión" | "Aclaración";
+  kind:
+    | "Arribo"
+    | "Acuse"
+    | "Pase"
+    | "H2"
+    | "Novedad"
+    | "Cierre"
+    | "Revisión"
+    | "Aclaración"
+    | "Corrección";
   saved: number;
   by: string;
   detail: string;
+  /** Anulado por una corrección. Se conserva y deja de contar. */
+  void?: true;
+  /** Solo en correcciones: posición del hecho corregido y valores. */
+  of?: number;
+  changes?: Change[];
 };
+export type Change = { field: string; before: string; after: string };
 export type Case = {
   id: string;
   owner: string;
@@ -106,6 +143,10 @@ export type Case = {
   op: string;
   events: Hit[];
   doubt?: string;
+  /** Seña opcional para reconocerla. Sin datos personales. */
+  ref?: string;
+  /** Código de la ficha principal cuando se verificó que es el mismo pedido. */
+  same?: string;
 };
 export type State = { cases: Case[]; days: Record<string, string> };
 export const hit = (
@@ -120,16 +161,133 @@ export const hit = (
   detail,
   saved: Date.now(),
 });
-export const answer = (c: Case) => c.events.find((e) => e.kind === "H2");
+export const answer = (c: Case) =>
+  c.events.find((e) => e.kind === "H2" && !e.void);
+/** Orden de los hechos. Sin hora, compara días y respeta el orden de carga. */
 export function timeline(c: Case) {
-  if (c.events.some((e) => e.at === null)) return c.events;
-  return [...c.events].sort((a, b) => a.at! - b.at!);
+  const sorted: Hit[] = [];
+  for (const e of c.events) {
+    let i = sorted.length;
+    while (i > 0 && precedes(e, sorted[i - 1])) i--;
+    sorted.splice(i, 0, e);
+  }
+  return sorted;
 }
-export const group = (c: Case) => (c.doubt ? 1 : answer(c) ? 2 : 0);
+export type Situation =
+  "responder" | "toca" | "espera" | "respondida" | "terminada" | "unida";
+/** Se deduce de los hechos. La duda y el responsable son dimensiones aparte. */
+export function situation(c: Case): Situation {
+  if (c.same) return "unida";
+  const last = timeline(c)
+    .filter((e) => !e.void && ["H2", "Novedad", "Cierre"].includes(e.kind))
+    .at(-1);
+  if (last?.kind === "Cierre") return "terminada";
+  if (!answer(c)) return "responder";
+  if (last?.kind !== "Novedad") return "respondida";
+  const step = last.detail.split(" · ")[0];
+  return step === steps.wrote || step === steps.todo
+    ? "toca"
+    : step === steps.waiting
+      ? "espera"
+      : "respondida";
+}
+export const situationText: Record<Situation, string> = {
+  responder: "Por responder",
+  toca: "Te toca a vos",
+  espera: "Esperando al interesado",
+  respondida: "Respondida",
+  terminada: "Terminada",
+  unida: "Unida a otra",
+};
+export function outcome(c: Case) {
+  const valid = timeline(c).filter((e) => !e.void);
+  if (situation(c) === "terminada")
+    return valid.filter((e) => e.kind === "Cierre").at(-1)!.detail;
+  return valid.some((e) => e.kind === "Novedad" && e.detail === steps.visit)
+    ? steps.visit
+    : undefined;
+}
+export const group = (c: Case) =>
+  ({ responder: 0, toca: 1, espera: 1, respondida: 1, terminada: 2, unida: 2 })[
+    situation(c)
+  ];
+/** Quien la recibió o derivó puede volver a encontrarla. */
+export const involves = (c: Case, role: string) =>
+  c.owner === role || c.events.some((e) => e.by === role);
+export const lastMove = (c: Case) =>
+  Math.max(
+    ...c.events
+      .filter((e) => !e.void && e.kind !== "Corrección")
+      .map((e) => e.at ?? fromInput(dayOf(e) + "T00:00")),
+  );
+
+/** Coherencia temporal de toda la ficha, después de agregar o corregir. */
+export function inconsistency(c: Case): string | undefined {
+  const [start, ...rest] = c.events;
+  const now = { at: clock() };
+  if (precedes(now, start))
+    return "La llegada todavía no ocurrió. Revisá la fecha y la hora.";
+  const h2 = answer(c);
+  const h2At = h2 ? c.events.indexOf(h2) : -1;
+  let pass: Hit | undefined;
+  for (const e of rest) {
+    if (
+      e.void ||
+      !["Acuse", "Pase", "H2", "Novedad", "Cierre"].includes(e.kind)
+    )
+      continue;
+    const name = "«" + eventName(e) + "»";
+    if (precedes(now, e))
+      return name + " todavía no ocurrió. Revisá la fecha y la hora.";
+    if (precedes(e, start))
+      return (
+        name + " quedaría antes de la llegada (" + when(start, now.at) + ")."
+      );
+    if (e.kind === "Pase") {
+      if (pass && precedes(e, pass))
+        return "Los pases quedarían en otro orden.";
+      pass = e;
+    }
+    if (!h2 || e === h2) continue;
+    const index = c.events.indexOf(e);
+    if (e.kind === "Pase" && index < h2At && precedes(h2, e))
+      return (
+        "La primera atención quedaría antes del pase (" + when(e, now.at) + ")."
+      );
+    const wrote = e.detail.startsWith(steps.wrote);
+    if (
+      ["Pase", "Novedad", "Cierre"].includes(e.kind) &&
+      index > h2At &&
+      !wrote &&
+      precedes(e, h2)
+    )
+      return (
+        name +
+        " quedaría antes de la primera atención (" +
+        when(h2, now.at) +
+        ")."
+      );
+  }
+}
+export function eventName(e: Hit) {
+  if (e.kind === "Novedad") return e.detail.split(" · ")[0];
+  return {
+    Arribo: "Consulta recibida",
+    Acuse: "Saludo o aviso",
+    Pase: "Consulta derivada",
+    H2: "Primera atención",
+    Cierre: "Atención terminada",
+    Revisión: "Para revisar",
+    Aclaración: "Revisión completada",
+    Corrección: "Datos corregidos",
+  }[e.kind];
+}
 export const title = (c: Case) =>
   c.type === "Sin determinar"
     ? "Búsqueda general"
     : c.type + (c.zone === "Sin determinar" ? "" : " en " + c.zone);
+/** La seña manda: es lo que la persona eligió para reconocerla. */
+export const nameOf = (c: Case) => c.ref || title(c);
 export function seed(now = clock()): State {
   function create(
     id: string,
@@ -151,6 +309,31 @@ export function seed(now = clock()): State {
     ...hit("H2", now - 76 * minute, roles[0], actions[1] + " · Teléfono"),
     saved: now - 75 * minute,
   });
+  // Continúa desde ayer: ya tuvo primera atención y se espera al interesado.
+  const ongoing = create(
+    "AS-045",
+    "PH",
+    "Tolosa",
+    "Alquiler",
+    channels[0],
+    1500,
+  );
+  ongoing.ref = "Con patio, aviso 4512";
+  ongoing.events.push(
+    {
+      ...hit(
+        "H2",
+        now - 1470 * minute,
+        roles[0],
+        actions[0] + " · " + channels[0],
+      ),
+      saved: now - 1470 * minute,
+    },
+    {
+      ...hit("Novedad", now - 1440 * minute, roles[0], steps.waiting),
+      saved: now - 1440 * minute,
+    },
+  );
   return {
     days: {},
     cases: [
@@ -178,6 +361,7 @@ export function seed(now = clock()): State {
         35,
         roles[1],
       ),
+      ongoing,
     ],
   };
 }

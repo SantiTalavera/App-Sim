@@ -17,6 +17,14 @@ La entidad que sigue el estudio es el **episodio de consulta**. Una persona pued
 
 Si la primera intervención humana ya resuelve parte del pedido, H1 y H2 coinciden. Basta registrar H2. La oficina también puede producirlo. «¿En qué zona buscás?» califica cuando esa información es necesaria para avanzar. Un saludo genérico carece de ese efecto.
 
+## Después de H2
+
+El seguimiento posterior es **opcional y exploratorio**. Un episodio con arribo y H2 está completo para el estudio aunque nadie registre otra cosa. Las novedades son hitos que alguien eligió anotar, no una lista de mensajes. La diferencia entre H2 y la última novedad **no mide duración de servicio**, trabajo efectivo ni ocupación de una persona.
+
+Terminar una consulta exige una acción explícita. El paso de los días no la cierra. «Desistió y lo dijo» requiere que el interesado lo haya expresado. «Sin más noticias» describe ausencia de interacción observada. La pérdida de seguimiento se marca como duda, y el corte del período se aplica en el análisis. Si el mismo pedido continúa, la ficha se retoma con su arribo y su H2 originales.
+
+**Cuestión abierta.** Falta acordar con la organización cuándo una búsqueda que se retoma semanas después sigue siendo el mismo episodio. Mientras tanto decide quien atiende, y la duda se puede marcar.
+
 ## Representación mediante eventos discretos
 
 | Componente | Interpretación para el estudio |

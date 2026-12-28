@@ -18,20 +18,34 @@ flowchart TD
 
 | Componente | Responsabilidad actual |
 | --- | --- |
-| [src/main.tsx](../src/main.tsx) | Formularios, validación de horas, operaciones sobre fichas, selección de perfil, filtros y guardado. |
-| [src/EventTime.tsx](../src/EventTime.tsx) | Captura del arribo y de H2 al minuto o con fecha y motivo de la hora faltante. |
-| [src/model.ts](../src/model.ts) | Tipos, catálogos, generación de ejemplos, lectura local y funciones de tiempo y clasificación. |
+| [src/main.tsx](../src/main.tsx) | Bandeja, búsqueda, pase, revisión, cierre, selección de perfil, filtros y guardado. |
+| [src/draft.ts](../src/draft.ts) | Borrador único de captura, validaciones, orden temporal y operación de registro. |
+| [src/Capture.tsx](../src/Capture.tsx) y [src/Choices.tsx](../src/Choices.tsx) | Pantalla de alta y de atención, y botones de opción. |
+| [src/interpret.ts](../src/interpret.ts) | Lectura local de una nota breve o de una novedad. Devuelve un borrador y sus dudas. |
+| [src/followup.ts](../src/followup.ts) | Reglas de novedades, correcciones y unión de fichas duplicadas. |
+| [src/find.ts](../src/find.ts) | Búsqueda, fichas compatibles con una novedad y posibles repetidas. |
+| [src/Detail.tsx](../src/Detail.tsx), [src/Follow.tsx](../src/Follow.tsx) y [src/Fix.tsx](../src/Fix.tsx) | Ficha con historial, registro de novedades y correcciones. |
+| [src/EventTime.tsx](../src/EventTime.tsx) | Día y hora del arribo, del pase y de H2, o fecha y motivo de la hora faltante. |
+| [src/model.ts](../src/model.ts) | Tipos, catálogos, generación de ejemplos, lectura local, situación deducida y coherencia temporal de la ficha. |
 | [src/Scene.tsx](../src/Scene.tsx) y [src/style.css](../src/style.css) | Ilustraciones de propiedades y presentación adaptable a la pantalla. |
 | [vite.config.ts](../vite.config.ts) y [build-notices.mjs](../build-notices.mjs) | Empaquetado de recursos y avisos de licencias en el HTML autónomo. |
-| [tests/flow.spec.ts](../tests/flow.spec.ts) | Recorridos reproducibles sobre el HTML compilado. |
+| [tests/flow.spec.ts](../tests/flow.spec.ts) | Recorridos reproducibles sobre el HTML compilado. [interpret.spec.ts](../tests/interpret.spec.ts) comprueba la lectura de notas y [seguimiento.spec.ts](../tests/seguimiento.spec.ts) el ciclo posterior. |
+
+### Cómo se suma una forma de carga
+
+Toda modalidad produce un `Draft`. La persona lo revisa en la misma pantalla, `problems` lista lo que impide guardar y `record` abre la ficha o agrega el hecho. Una modalidad nueva solo necesita proponer un borrador y explicar sus dudas. No valida ni guarda por su cuenta.
+
+### Qué se guarda y qué se deduce
+
+Los hechos se agregan a la ficha y nunca se borran. La situación, la demora y el resultado se calculan a partir de los hechos válidos. Una corrección reemplaza el valor vigente y agrega un registro con el anterior, así las reglas leen siempre la lista actual sin reconstruir versiones. `inconsistency` revisa la secuencia completa después de cada novedad, pase o corrección. Los campos nuevos son opcionales, por lo que los registros locales anteriores se abren sin migración.
 
 ### Qué sucede al derivar
 
-La interfaz parte de la ficha seleccionada y conserva su código y su lista de eventos. Si se indicó un aviso y no había un acuse previo, agrega un acuse. Luego agrega el pase y cambia `owner` al perfil de destino. La bandeja se filtra por propietario. Al registrar H2, el historial usa el momento del primer evento de arribo y el de atención para calcular la demora.
+La interfaz parte de la ficha seleccionada y conserva su código y su lista de eventos. Si se indicó un aviso, agrega un acuse. Luego agrega el pase y cambia `owner` al perfil de destino. La bandeja se filtra por propietario. Al registrar H2, el historial usa el momento del primer evento de arribo y el de atención para calcular la demora.
 
-Si solo se conoce el día de uno de los dos hechos, la ficha conserva la secuencia de carga y omite la duración. Con marcas completas muestra los eventos en orden cronológico.
+Si solo se conoce el día de uno de los dos hechos, la ficha omite la duración. Los hechos se muestran en orden cronológico. Si falta una hora, se compara el día.
 
-El estado completo se guarda en el navegador bajo `app-sim.prototipo.v1`. Si el guardado falla, la sesión puede continuar en memoria. Un HTML autónomo sirve para ensayar el flujo sin servidor. No incluye sincronización, autenticación, autorización ni garantías de persistencia entre dispositivos. Dos pestañas podrían sobrescribir cambios.
+El estado completo se guarda en el navegador bajo `app-sim.prototipo.v1`. Los borradores y la forma de carga preferida usan claves separadas. Si el guardado falla, la sesión puede continuar en memoria. Un HTML autónomo sirve para ensayar el flujo sin servidor. No incluye sincronización, autenticación, autorización ni garantías de persistencia entre dispositivos. Dos pestañas podrían sobrescribir cambios.
 
 ## Diseño para el piloto, sujeto a validación
 

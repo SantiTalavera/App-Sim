@@ -23,7 +23,11 @@ Los arribos permiten estudiar la demanda y evaluar los tiempos entre pedidos com
 
 [Reproducir el ejemplo paso a paso](docs/08-flujos-de-usuario.md) · [Entender cómo se calcula la demora](docs/02-modelo-conceptual.md)
 
-**Si falta la hora**, probá «Solo conozco la fecha» al registrar el pedido o la atención. La ficha conserva el día y el motivo. Si ambas horas son fiables, vas a ver la demora antes de confirmar. El registro de cero minutos requiere confirmar que ambos hechos ocurrieron en el mismo minuto.
+**Dos formas de carga.** «Con botones» pide pocos toques y la hora en cuatro números (`1015`). «Escribir o dictar» lee una nota breve, como `WhatsApp alquiler 1015 1028 envié requisitos`, y completa la misma ficha para revisarla antes de guardar. La lectura ocurre en el navegador.
+
+**Después de responder.** El cuadro de búsqueda encuentra una consulta por su seña, su código o la hora del primer mensaje (`1012`). También lee novedades, como `el del departamento respondió 1530`, y siempre pide elegir la ficha. El seguimiento es opcional. El lápiz corrige un dato y conserva el valor anterior.
+
+**Si falta la hora**, probá «No sé la hora» al registrar el pedido o la atención. La ficha conserva el día y el motivo. Si ambas horas son fiables, vas a ver la demora antes de confirmar. El registro de cero minutos requiere confirmar que ambos hechos ocurrieron en el mismo minuto.
 
 ## Arquitectura
 
@@ -69,6 +73,6 @@ También podés abrir `dist/index.html` directamente para probar la interfaz. Us
 
 ## Estado y próximos pasos
 
-El prototipo D02 permite ensayar el registro, la derivación, la primera atención, la revisión y el cierre diario. Sigue pendiente probar el flujo en teléfonos físicos, medir el esfuerzo de carga e implementar los controles de integridad, el almacenamiento compartido, los permisos y la exportación antes del piloto.
+El prototipo D02 permite ensayar el registro, la derivación, la primera atención, el seguimiento opcional, las correcciones, la revisión y el cierre diario. Sigue pendiente probar el flujo en teléfonos físicos, medir el esfuerzo de carga e implementar los controles de integridad, el almacenamiento compartido, los permisos y la exportación antes del piloto.
 
 **Al contribuir**, actualizá la documentación correspondiente junto con los cambios de comportamiento o arquitectura. Registrá las decisiones relevantes en [docs/adr](docs/adr/). Usá solo ejemplos ficticios. Mantené fuera del repositorio las exportaciones, conversaciones, capturas de terceros y credenciales.

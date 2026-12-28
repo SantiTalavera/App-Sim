@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, type FormEvent } from "react";
+import { Fragment, useEffect, useState, useRef, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Inbox,
@@ -6,11 +6,9 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
-  Clock3,
   X,
-  ArrowLeft,
-  ArrowRightLeft,
   MessageCircle,
+  MessageCirclePlus,
   Phone,
   Globe2,
   Building2,
@@ -24,54 +22,91 @@ import {
   CheckCheck,
   UserRound,
   Send,
-  Info,
   Search,
   ClipboardCheck,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
 import "./style.css";
-import { EventTime, asMoment, currentTime } from "./EventTime";
-import { Scene } from "./Scene";
+import { Capture } from "./Capture";
 import {
-  actions,
+  asMoment,
+  clearDrafts,
+  draftKey,
+  emptyTime,
+  keepDraft,
+  laterDay,
+  lastPassOf,
+  record,
+  tidy,
+  timeProblem,
+  type Draft,
+} from "./draft";
+import { Detail } from "./Detail";
+import { EventTime } from "./EventTime";
+import { locate, search as find } from "./find";
+import { Fix } from "./Fix";
+import {
+  blankFollow,
+  fit,
+  join,
+  joinProblem,
+  newItem,
+  split,
+  type FollowDraft,
+} from "./followup";
+import { Follow } from "./Follow";
+import { interpret, interpretUpdate } from "./interpret";
+import {
   answer,
-  channels,
   clock,
   doubts,
-  elapsed,
   dayOf,
   duration,
-  precedes,
   when,
   group,
   hit,
+  inconsistency,
+  involves,
+  lastMove,
+  nameOf,
+  situation,
+  situationText,
+  steps,
   key,
-  label,
   load,
   local,
-  operations,
   roles,
   seed,
   title,
-  timeline,
   types,
-  zones,
   type Case,
   type State,
 } from "./model";
 
-const tabs = ["Pendientes", "En revisión", "Historial"];
+const tabs = ["Por responder", "Respondidas", "Terminadas"];
 const names = {
   new: "Nueva consulta",
   answer: "Registrar atención",
+  follow: "Novedad",
+  fix: "Corregir",
   pass: "Derivar consulta",
   flag: "Enviar a revisión",
-  clear: "Quitar marca de revisión",
+  clear: "Revisar duda",
   day: "Cierre de jornada",
   guide: "Cómo probar el flujo",
   reset: "Reiniciar el prototipo",
 };
 type Modal = keyof typeof names;
+type Session = {
+  id: number;
+  fromList?: boolean;
+  initial?: Draft;
+  follow?: FollowDraft;
+  /** Hecho a corregir. Sin valor, los datos de la consulta. */
+  index?: number;
+  carry?: Pick<Draft, "channel" | "start">;
+  notice?: { text: string; undo: () => void };
+};
 const typeIcon = (type: string) =>
   type === "Departamento"
     ? Building2
@@ -82,6 +117,26 @@ const typeIcon = (type: string) =>
         : House;
 const channelIcon = (ch: string) =>
   ch === "Portal" ? Globe2 : ch === "Teléfono" ? Phone : MessageCircle;
+const order = [
+  "responder",
+  "toca",
+  "espera",
+  "respondida",
+  "terminada",
+  "unida",
+];
+/** Título de grupo: el día de llegada o, si ya se respondió, qué falta. */
+function heading(c: Case, tab: number, today: string) {
+  if (tab === 1)
+    return (
+      {
+        toca: "Te toca a vos",
+        espera: "Esperando al interesado",
+      }[situation(c) as string] ?? "Sin nada pendiente"
+    );
+  if (tab === 2) return "";
+  return dayOf(c.events[0]) === today ? "Hoy" : "De días anteriores";
+}
 function App() {
   const [db, save] = useState<State>(load);
   const [now, setNow] = useState(clock);
@@ -91,14 +146,14 @@ function App() {
   const [focus, setFocus] = useState("");
   const [modal, setModal] = useState<Modal | null>(null);
   const [message, toast] = useState("");
+  // Deshacer la última captura para corregirla, mientras nada más haya cambiado.
+  const [last, setLast] = useState<{ after: State; undo: () => void }>();
   const [error, warn] = useState("");
   const [offline, volatile] = useState(false);
   const [search, filter] = useState("");
-  const [startTime, setStart] = useState(currentTime);
-  const [endTime, setEnd] = useState(currentTime);
-  const [immediate, respond] = useState(false);
-  const [pendingReview, review] = useState(false);
-  const [newChannel, pick] = useState(channels[0]);
+  const [doubtful, review] = useState(false);
+  const [passTime, setPass] = useState(emptyTime);
+  const [session, setSession] = useState<Session>({ id: 0 });
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const t = setInterval(() => setNow(clock()), 10000);
@@ -113,50 +168,53 @@ function App() {
   }, [db]);
   useEffect(() => {
     if (!message) return;
-    const t = setTimeout(() => toast(""), 4200);
+    const t = setTimeout(
+      () => {
+        toast("");
+        setLast(undefined);
+      },
+      last ? 10000 : 4200,
+    );
     return () => clearTimeout(t);
-  }, [message]);
+  }, [message, last]);
   useEffect(() => {
     if (modal) ref.current?.showModal();
     else ref.current?.close();
   }, [modal]);
   const mine = db.cases.filter((x) => x.owner === role);
-  const list = mine.filter(
-    (x) =>
-      group(x) === tab &&
-      [title(x), x.id, x.op, x.events[0].detail]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
-  const item = list.find((x) => x.id === focus) ?? list[0];
+  const known = db.cases.filter((x) => involves(x, role));
+  // Un solo cuadro: busca, o lee una novedad y pide elegir la ficha.
+  const query = search.trim();
+  const update = query ? interpretUpdate(query, role) : undefined;
+  const news = update?.draft.items.length ? update : undefined;
+  const list = news
+    ? locate(news, known)
+    : query
+      ? find(query, known)
+      : mine
+          .filter((x) => (doubtful ? x.doubt : group(x) === tab))
+          .sort((a, b) =>
+            tab || doubtful
+              ? order.indexOf(situation(a)) - order.indexOf(situation(b)) ||
+                lastMove(b) - lastMove(a)
+              : (b.events[0].at ?? lastMove(b)) -
+                (a.events[0].at ?? lastMove(a)),
+          );
+  const item = known.find((x) => x.id === focus) ?? list[0];
   const first = item?.events[0];
-  const h2 = item && answer(item);
-  const start = modal === "new" ? asMoment(startTime) : first;
-  const end = asMoment(endTime);
-  const attending = modal === "answer" || (modal === "new" && immediate);
-  const measured = h2 && duration(first, h2);
-  const lastPass = item?.events.filter((e) => e.kind === "Pase").at(-1);
-  const beforePass =
-    (modal === "answer" || modal === "pass") &&
-    lastPass &&
-    precedes(end, lastPass);
-  const preview = attending && !beforePass ? duration(start, end) : null;
   const today = local(now).slice(0, 10);
   const dayKey = role + today;
-  function show(m: Modal) {
+  function show(m: Modal, next: Omit<Session, "id"> = {}) {
     warn("");
-    setStart(currentTime());
-    setEnd(currentTime());
-    respond(false);
-    review(false);
-    pick(role === roles[0] ? channels[0] : channels[1]);
+    setPass(emptyTime());
+    setSession((s) => ({ ...next, id: s.id + 1 }));
     setModal(m);
   }
   function view(t = 0, id = "", detail = false) {
     setTab(t);
     setFocus(id);
     filter("");
+    review(false);
     setMobile(detail);
     window.scrollTo(0, 0);
   }
@@ -164,6 +222,83 @@ function App() {
     save({ ...db, cases: [c, ...db.cases.filter((y) => y.id !== c.id)] });
     view(redirect ? 0 : group(c), redirect ? "" : c.id, !redirect);
     toast(msg);
+    setLast(undefined);
+    setModal(null);
+  }
+  function capture(draft: Draft, again: boolean) {
+    const target = modal === "answer" ? item : undefined;
+    const c = record(draft, role, db.cases, target);
+    const after = {
+      ...db,
+      cases: [c, ...db.cases.filter((x) => x.id !== c.id)],
+    };
+    const undo = () => {
+      save(db);
+      toast("");
+      setLast(undefined);
+      if (target) view(group(target), target.id, mobile);
+      else view();
+      show(target ? "answer" : "new", {
+        ...session,
+        initial: draft,
+        notice: undefined,
+      });
+    };
+    const done = answer(c);
+    const wait = done && duration(c.events[0], done);
+    const text =
+      c.id +
+      " guardada · " +
+      (c.doubt
+        ? "En revisión"
+        : !done
+          ? "Queda pendiente"
+          : (wait ?? "Sin demora calculable"));
+    setNow(clock());
+    save(after);
+    if (again) {
+      toast("");
+      view();
+      return show("new", {
+        carry: { channel: draft.channel, start: emptyTime(draft.start.day) },
+        notice: { text, undo },
+      });
+    }
+    // Desde la lista se sigue en la lista, para completar varias seguidas.
+    if (session.fromList) view(tab);
+    else view(group(c), c.id, true);
+    toast(text);
+    setLast({ after, undo });
+    setModal(null);
+  }
+  /** Elegir una ficha con una novedad escrita abre la propuesta para revisar. */
+  function choose(c: Case) {
+    setFocus(c.id);
+    if (!news) {
+      setMobile(true);
+      window.scrollTo(0, 0);
+      return;
+    }
+    const next = fit(news, c, role);
+    if ("answer" in next)
+      show("answer", { fromList: true, initial: next.answer });
+    else show("follow", { fromList: true, follow: next.follow });
+  }
+  function resume(c: Case, draft: Draft) {
+    keepDraft(draftKey(role));
+    setFocus(c.id);
+    const item = { ...newItem(steps.wrote), time: draft.start };
+    show("follow", {
+      follow: { ...blankFollow(), items: [item], via: draft.channel },
+    });
+  }
+  function saveCase(c: Case, msg: string) {
+    save({ ...db, cases: db.cases.map((x) => (x.id === c.id ? c : x)) });
+    setNow(clock());
+    if (session.fromList) view(c.owner === role ? group(c) : tab);
+    else view(group(c), c.id, true);
+    toast(msg);
+    setLast(undefined);
     setModal(null);
   }
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -174,6 +309,7 @@ function App() {
     setNow(real);
     if (modal === "reset") {
       save(seed());
+      clearDrafts();
       view();
       setRole(roles[0]);
       toast("Ejemplos restaurados");
@@ -184,7 +320,8 @@ function App() {
       if (
         get("coverage").includes("cero") &&
         db.cases.some(
-          (x) => x.events[0].by === role && dayOf(x.events[0]) === today,
+          (x) =>
+            !x.same && x.events[0].by === role && dayOf(x.events[0]) === today,
         )
       )
         return warn(
@@ -199,69 +336,40 @@ function App() {
       setModal(null);
       return;
     }
-    if (modal === "new" || modal === "pass" || attending) {
-      const times = attending || modal === "pass" ? [start, end] : [start];
-      if (
-        times.some((t) =>
-          t.at === null ? !t.day || !t.reason : !Number.isFinite(t.at),
-        )
-      )
-        return warn("Revisá la fecha y hora ingresada.");
-      if (times.some((t) => precedes({ at: real }, t)))
-        return warn("Revisá la fecha y la hora. El evento todavía no ocurrió.");
-      if ((attending || modal === "pass") && precedes(end, start))
-        return warn(
-          "El evento es anterior al pedido. Revisá la fecha y la hora.",
-        );
-      if (beforePass)
-        return warn(
-          "El evento es anterior al último pase. Revisá quién atendió primero o marcá una duda en la ficha.",
-        );
-    }
-    const act = () => hit("H2", end, role, get("action") + " · " + get("via"));
-    if (modal === "new") {
-      const events = [hit("Arribo", start, role, newChannel)];
-      if (immediate) events.push(act());
-      if (pendingReview)
-        events.push(hit("Revisión", real, role, get("reason")));
-      const id =
-        "AS-" +
-        String(
-          Math.max(...db.cases.map((x) => Number(x.id.slice(3)))) + 1,
-        ).padStart(3, "0");
-      publish(
-        {
-          id,
-          owner: role,
-          op: get("op"),
-          type: get("type"),
-          zone: get("zone"),
-          events,
-          doubt: get("reason") || undefined,
-        },
-        "Consulta " + id + " registrada",
-      );
-      return;
-    }
     const c = { ...item, events: [...item.events] };
     if (modal === "pass") {
       const dest = get("dest");
-      if (get("ack") && !c.events.some((x) => x.kind === "Acuse"))
-        c.events.push(hit("Acuse", end, role, "Aviso de derivación · H1"));
+      const day = laterDay(passTime, dayOf(first));
+      const end = asMoment({ ...passTime, day, time: tidy(passTime.time) });
+      if (!Number.isFinite(end.at))
+        return warn(
+          "Falta el día o la hora del pase. Van 4 números, como 1015.",
+        );
+      const order = timeProblem(first, end, lastPassOf(item));
+      if (order) return warn(order.text);
+      if (get("ack"))
+        c.events.push(hit("Acuse", end, role, "Aviso de derivación"));
       c.events.push(hit("Pase", end, role, "A " + dest));
+      const wrong = inconsistency(c);
+      if (wrong) return warn(wrong);
       c.owner = dest;
       publish(
         c,
         c.id + " pasó a " + dest + ". Cambiá de perfil para verla.",
         true,
       );
-    } else if (modal === "answer") {
-      c.events.push(act());
-      publish(c, "Atención guardada · " + (preview ?? "Sin demora calculable"));
     } else if (modal === "flag") {
       c.doubt = get("reason");
       c.events.push(hit("Revisión", real, role, c.doubt));
       publish(c, "Marcada para revisión");
+    } else if (modal === "clear" && get("verdict") !== "ok") {
+      const main = db.cases.find((x) => x.id === get("verdict"));
+      const problem = joinProblem(item, main, db.cases);
+      if (problem) return warn(problem);
+      publish(
+        join(item, main!.id, role),
+        item.id + " quedó unida a " + main!.id,
+      );
     } else if (modal === "clear") {
       c.doubt = undefined;
       c.events.push(
@@ -380,7 +488,7 @@ function App() {
               {tabs.map((x, i) => (
                 <button
                   key={x}
-                  aria-pressed={tab === i}
+                  aria-pressed={!query && !doubtful && tab === i}
                   onClick={() => view(i)}
                 >
                   {x} <em>{mine.filter((y) => group(y) === i).length}</em>
@@ -391,54 +499,127 @@ function App() {
               <Search />
               <input
                 type="search"
-                placeholder="Buscar por código, tipo o zona"
-                aria-label="Buscar consulta"
+                placeholder="Buscar, o contar qué pasó"
+                aria-label="Buscar una consulta o contar una novedad"
                 value={search}
                 onChange={(e) => filter(e.target.value)}
               />
             </div>
-            {list.map((c) => {
+            {!query && mine.some((c) => c.doubt) && (
+              <button
+                className="review"
+                aria-pressed={doubtful}
+                onClick={() => review(!doubtful)}
+              >
+                <Flag size={15} />
+                {doubtful
+                  ? "Ver todas"
+                  : mine.filter((c) => c.doubt).length + " para revisar"}
+              </button>
+            )}
+            {news && (
+              <div className="asking" role="status">
+                <b>{news.draft.items.map((i) => i.step).join(" + ")}</b>
+                <span>
+                  {list.length
+                    ? "¿De qué consulta? Elegila para revisar y guardar."
+                    : "No encontré una consulta que coincida."}
+                </span>
+              </div>
+            )}
+            {list.map((c, i) => {
               const Icon = typeIcon(c.type),
                 Channel = channelIcon(c.events[0].detail);
+              const state = situation(c);
+              const head = query || doubtful ? "" : heading(c, tab, today);
+              const before = i ? heading(list[i - 1], tab, today) : "";
               return (
-                <button
-                  className={"record " + (c.id === item.id ? "chosen" : "")}
-                  key={c.id}
-                  onClick={() => {
-                    setFocus(c.id);
-                    setMobile(true);
-                    window.scrollTo(0, 0);
-                  }}
-                >
-                  <span className={"square tone" + (types.indexOf(c.type) % 4)}>
-                    <Icon size={23} />
-                  </span>
-                  <span className="copy">
-                    <small>
-                      {c.id} · {c.op}
-                    </small>
-                    <strong>{title(c)}</strong>
-                    <span className="sub">
-                      <Channel size={14} />
-                      {c.events[0].detail}
-                    </span>
-                  </span>
-                  <span className="edge">
-                    {when(c.events[0], now)}
-                    <ChevronRight size={17} />
-                  </span>
-                </button>
+                <Fragment key={c.id}>
+                  {head && head !== before && (
+                    <h3 className="divider">{head}</h3>
+                  )}
+                  <div
+                    className={"record " + (c.id === item.id ? "chosen" : "")}
+                  >
+                    <button className="openRecord" onClick={() => choose(c)}>
+                      <span
+                        className={"square tone" + (types.indexOf(c.type) % 4)}
+                      >
+                        <Icon size={23} />
+                      </span>
+                      <span className="copy">
+                        <small>
+                          {c.id} · {c.op}
+                        </small>
+                        <strong>{nameOf(c)}</strong>
+                        <span className="sub">
+                          <Channel size={14} />
+                          {c.ref && c.type !== "Sin determinar"
+                            ? title(c)
+                            : c.events[0].detail}
+                        </span>
+                        {(query || doubtful) && (
+                          <span className="sub">
+                            {c.owner === role
+                              ? situationText[state]
+                              : "La tiene " + c.owner}
+                          </span>
+                        )}
+                        {c.doubt && (
+                          <span className="sub warn">
+                            <Flag size={13} />
+                            {c.doubt}
+                          </span>
+                        )}
+                      </span>
+                      <span className="edge">
+                        {when(c.events[0], now)}
+                        {state !== "responder" && <ChevronRight size={17} />}
+                      </span>
+                    </button>
+                    {!news && c.owner === role && group(c) < 2 && (
+                      <button
+                        className="quick"
+                        aria-label={
+                          (answer(c) ? "Novedad " : "Ya respondí ") + c.id
+                        }
+                        onClick={() => {
+                          setFocus(c.id);
+                          show(answer(c) ? "follow" : "answer", {
+                            fromList: true,
+                          });
+                        }}
+                      >
+                        {answer(c) ? (
+                          <MessageCirclePlus size={16} />
+                        ) : (
+                          <CheckCheck size={16} />
+                        )}
+                        {answer(c) ? "Novedad" : "Ya respondí"}
+                      </button>
+                    )}
+                  </div>
+                </Fragment>
               );
             })}
-            {!list.length && (
+            {query && (news || !list.length) && (
+              <button
+                className="outline asNew"
+                onClick={() => show("new", { initial: interpret(query, role) })}
+              >
+                <Plus />
+                No está: cargarla como nueva
+              </button>
+            )}
+            {!list.length && !news && (
               <div className="empty">
                 <Inbox size={36} />
                 <h3>
-                  {search ? "Sin coincidencias" : "Sin consultas en esta vista"}
+                  {query ? "Sin coincidencias" : "Sin consultas en esta vista"}
                 </h3>
                 <p>
-                  {search
-                    ? "Probá otra búsqueda."
+                  {query
+                    ? "Probá con la hora del primer mensaje, como 1012, la zona o la seña."
                     : "Podés registrar una consulta o cambiar de perfil."}
                 </p>
               </div>
@@ -446,94 +627,21 @@ function App() {
             <div className="legend">Datos ficticios · Guardado local</div>
           </section>
           {item ? (
-            <article key={item.id}>
-              <button className="back" onClick={() => setMobile(false)}>
-                <ArrowLeft />
-                Consultas
-              </button>
-              <div className="image">
-                <Scene type={item.type} />
-                <b>{item.id}</b>
-              </div>
-              <div className="inside">
-                <small>{item.op}</small>
-                <h2>{title(item)}</h2>
-                <div className={"status " + (h2 ? "ok" : "")}>
-                  {h2 ? <CheckCheck /> : <Clock3 />}
-                  {h2
-                    ? measured
-                      ? "Atención en " + measured
-                      : "Atendida · Demora sin calcular"
-                    : first.at === null
-                      ? "En espera · Sin hora de arribo"
-                      : "En espera · " + elapsed(now - first.at)}
-                </div>
-                {item.doubt && (
-                  <p className="issue">
-                    <Flag size={16} /> {item.doubt}
-                  </p>
-                )}
-                <h3>Actividad</h3>
-                {item.events.some((e) => e.at === null) && (
-                  <p className="note">
-                    Falta una hora. Se muestra el orden de carga y se conserva
-                    la fecha de cada hecho.
-                  </p>
-                )}
-                {timeline(item).map((event, i) => (
-                  <div className="event" key={i}>
-                    <time>{when(event, now)}</time>
-                    <i />
-                    <div>
-                      <b>
-                        {
-                          {
-                            Arribo: "Consulta recibida",
-                            Acuse: "Acuse de derivación",
-                            Pase: "Consulta derivada",
-                            H2: "Primera atención",
-                            Revisión: "En revisión",
-                            Aclaración: "Revisión completada",
-                          }[event.kind]
-                        }
-                      </b>
-                      <p>
-                        {event.detail} · {event.by}
-                      </p>
-                      {event.at === null && <p>{event.reason}</p>}
-                      {(event.at === null ||
-                        event.saved - event.at >= 60000) && (
-                        <p>Carga {label(event.saved, now)}</p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                <div className="actions">
-                  {!h2 && (
-                    <>
-                      <button
-                        className="primary"
-                        onClick={() => show("answer")}
-                      >
-                        <CheckCheck />
-                        Registrar atención
-                      </button>
-                      <button className="outline" onClick={() => show("pass")}>
-                        <ArrowRightLeft />
-                        Derivar
-                      </button>
-                    </>
-                  )}
-                  <button
-                    className="flag"
-                    onClick={() => show(item.doubt ? "clear" : "flag")}
-                  >
-                    <Flag size={15} />
-                    {item.doubt ? "Revisar duda" : "Marcar duda"}
-                  </button>
-                </div>
-              </div>
-            </article>
+            <Detail
+              key={item.id}
+              item={item}
+              role={role}
+              now={now}
+              joined={db.cases.filter((c) => c.same === item.id)}
+              back={() => setMobile(false)}
+              open={(id) => setFocus(id)}
+              fix={(index) => show("fix", { index })}
+              act={(what) => {
+                if (what === "split")
+                  return saveCase(split(item, role), item.id + " separada");
+                show(what === "data" ? "fix" : what);
+              }}
+            />
           ) : (
             <article className="idle">
               <ClipboardCheck size={44} />
@@ -559,6 +667,7 @@ function App() {
       {message && (
         <div className="toast" role="status">
           {message}
+          {last?.after === db && <button onClick={last.undo}>Corregir</button>}
         </div>
       )}
       <dialog
@@ -566,237 +675,229 @@ function App() {
         onCancel={() => setModal(null)}
         aria-labelledby="heading"
       >
-        {modal && (
-          <form key={modal} onSubmit={submit} onChange={() => warn("")}>
-            <div className="modalHead">
-              <h2 id="heading">{names[modal]}</h2>
-              <button
-                type="button"
-                aria-label="Cerrar"
-                onClick={() => setModal(null)}
-              >
-                <X />
-              </button>
-            </div>
-            {["pass", "flag", "answer", "clear"].includes(modal) && (
-              <p className="hint">
-                {item.id} · {title(item)} · {when(first, now)}
-              </p>
-            )}
-            {modal === "new" && (
-              <>
-                <label>
-                  Canal del pedido
-                  <select
-                    value={newChannel}
-                    onChange={(e) => pick(e.target.value)}
-                  >
-                    {channels.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-                <EventTime
-                  name="start"
-                  event="del primer pedido"
-                  draft={startTime}
-                  change={setStart}
-                />
-                <p className="help">
-                  {startTime.dateOnly
-                    ? "Se conserva el arribo sin calcular tiempos exactos."
-                    : "Hora argentina. Usá la del pedido real, aunque lo cargues más tarde."}
-                </p>
-                <div className="pair">
-                  {select("Operación", "op", operations, "Sin determinar")}
-                  {select("Tipo de inmueble", "type", types, "Sin determinar")}
-                </div>
-                {select("Zona", "zone", zones, zones[0])}
-                <label className="tick">
-                  <input
-                    type="checkbox"
-                    checked={pendingReview}
-                    onChange={(e) => review(e.target.checked)}
-                  />
-                  Tengo una duda sobre el pedido
-                </label>
-                {pendingReview && select("Motivo", "reason", doubts)}
-                <label className="tick">
-                  <input
-                    type="checkbox"
-                    checked={immediate}
-                    onChange={(e) => respond(e.target.checked)}
-                  />
-                  Ya hubo atención efectiva
-                </label>
-              </>
-            )}
-            {attending && (
-              <>
-                <p className="note">
-                  <Info />
-                  Solo cuenta la primera acción humana que empezó a resolver el
-                  pedido. Un saludo o aviso de pase queda como acuse.
-                </p>
-                {select("Primera acción", "action", actions)}
-                {select(
-                  "Canal de atención",
-                  "via",
-                  channels,
-                  modal === "new"
-                    ? newChannel
-                    : role === roles[0]
-                      ? channels[0]
-                      : channels[1],
-                )}
-                <EventTime
-                  name="end"
-                  event="de atención"
-                  draft={endTime}
-                  change={setEnd}
-                />
-                <div className="estimate" aria-live="polite">
-                  <span>Demora hasta la primera atención</span>
-                  <strong>
-                    {beforePass
-                      ? "Revisá la hora del pase"
-                      : start.at === null || end.at === null
-                        ? "Sin calcular · Falta una hora"
-                        : (preview ?? "Revisá los horarios")}
-                  </strong>
-                </div>
-                {preview && end.at === start.at && (
-                  <label className="tick" key={start.at ?? "same"}>
-                    <input type="checkbox" name="sameMinute" required />
-                    Confirmo que recibimos y atendimos el pedido en el mismo
-                    minuto
-                  </label>
-                )}
-              </>
-            )}
-            {modal === "pass" && (
-              <>
-                {select(
-                  "Derivar a",
-                  "dest",
-                  roles.filter((r) => r !== role),
-                )}
-                <label>
-                  Fecha y hora del pase
-                  <input
-                    type="datetime-local"
-                    name="end"
-                    required
-                    value={endTime.value}
-                    onChange={(e) =>
-                      setEnd({ ...endTime, value: e.target.value })
-                    }
-                  />
-                </label>
-                {!item.events.some((e) => e.kind === "Acuse") && (
-                  <label className="tick">
-                    <input type="checkbox" name="ack" />
-                    Avisé al interesado en ese momento
-                  </label>
-                )}
-                <p className="help">
-                  La ficha pasará a la otra bandeja y la espera seguirá desde el
-                  arribo original.
-                </p>
-              </>
-            )}
-            {modal === "flag" && (
-              <>
-                {select("¿Qué hay que verificar?", "reason", doubts)}
-                <p>La consulta conservará su código y quedará en revisión.</p>
-              </>
-            )}
-            {modal === "clear" && (
-              <p>
-                Confirmá solo si el titular ya aclaró la duda y la ficha es
-                válida. El motivo quedará en la actividad.
-              </p>
-            )}
-            {modal === "day" && (
-              <>
-                <p>
-                  {role} · {summary}
-                </p>
-                {select(
-                  "Cobertura de hoy",
-                  "coverage",
-                  [
-                    "Revisé todo y hubo pedidos",
-                    "Revisé todo y hubo cero pedidos",
-                    "Cobertura parcial",
-                    "No pude verificar la jornada",
-                  ],
-                  db.days[dayKey],
-                )}
-                <p className="help">
-                  Usá cero solo si verificaste la jornada completa. En la demo,
-                  el cierre resume la cuenta de este perfil.
-                </p>
-              </>
-            )}
-            {modal === "guide" && (
-              <>
-                <p>
-                  Usá datos ficticios. Todo queda en este navegador. Cambiar el
-                  perfil simula la vista de otra persona.
-                </p>
-                <ol>
-                  <li>Desde Oficina, abrí una consulta y elegí Derivar.</li>
-                  <li>
-                    Seleccioná Asesor R07. Al confirmar, cambiá al mismo perfil
-                    en el selector de usuario.
-                  </li>
-                  <li>
-                    Buscá el código recibido y registrá la primera atención.
-                    Revisá el tiempo en Historial.
-                  </li>
-                  <li>
-                    Probá marcar una duda y completar el cierre de jornada.
-                  </li>
-                </ol>
+        {(modal === "new" || modal === "answer") && (
+          <Capture
+            key={session.id}
+            role={role}
+            cases={known}
+            target={modal === "answer" ? item : undefined}
+            initial={session.initial}
+            carry={session.carry}
+            notice={session.notice}
+            save={capture}
+            resume={resume}
+            close={() => setModal(null)}
+          />
+        )}
+        {modal === "follow" && item && (
+          <Follow
+            key={session.id}
+            role={role}
+            target={item}
+            initial={session.follow}
+            save={(c) =>
+              saveCase(
+                c,
+                c.id + " actualizada · " + situationText[situation(c)],
+              )
+            }
+            answerWith={(initial) =>
+              show("answer", { fromList: session.fromList, initial })
+            }
+            close={() => setModal(null)}
+          />
+        )}
+        {modal === "fix" && item && (
+          <Fix
+            key={session.id}
+            role={role}
+            target={item}
+            index={session.index}
+            save={(c) =>
+              saveCase(
+                c,
+                group(item) > 0 && group(c) === 0
+                  ? c.id + " corregida · Vuelve a estar por responder"
+                  : c.id + " actualizada",
+              )
+            }
+            close={() => setModal(null)}
+          />
+        )}
+        {modal &&
+          modal !== "new" &&
+          modal !== "answer" &&
+          modal !== "follow" &&
+          modal !== "fix" && (
+            <form key={modal} onSubmit={submit} onChange={() => warn("")}>
+              <div className="modalHead">
+                <h2 id="heading">{names[modal]}</h2>
                 <button
                   type="button"
-                  className="outline"
-                  onClick={() => show("reset")}
+                  aria-label="Cerrar"
+                  onClick={() => setModal(null)}
                 >
-                  <RotateCcw />
-                  Reiniciar demo
+                  <X />
                 </button>
-              </>
-            )}
-            {modal === "reset" && (
-              <p>
-                Se borrarán los cambios locales de la demo y se restaurarán las
-                consultas ficticias.
-              </p>
-            )}
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-            <button className="primary save">
-              {modal === "pass" ? <Send /> : <Check />}
-              {
+              </div>
+              {["pass", "flag", "clear"].includes(modal) && (
+                <p className="hint">
+                  {item.id} · {nameOf(item)} · {when(first, now)}
+                </p>
+              )}
+              {modal === "pass" && (
+                <>
+                  {select(
+                    "Derivar a",
+                    "dest",
+                    roles.filter((r) => r !== role),
+                  )}
+                  <EventTime
+                    name="end"
+                    legend="¿Cuándo la derivaste?"
+                    exact
+                    draft={passTime}
+                    day={laterDay(passTime, dayOf(first))}
+                    change={setPass}
+                  />
+                  {!answer(item) && (
+                    <label className="tick">
+                      <input type="checkbox" name="ack" />
+                      Avisé al interesado en ese momento
+                    </label>
+                  )}
+                  <p className="help">
+                    {answer(item)
+                      ? "Cambia quién la sigue. La primera atención no se modifica."
+                      : "La ficha pasará a la otra bandeja y la espera seguirá desde el arribo original."}
+                  </p>
+                </>
+              )}
+              {modal === "flag" && (
+                <>
+                  {select("¿Qué hay que verificar?", "reason", doubts)}
+                  <p>
+                    La consulta sigue en su bandeja con una marca para revisar.
+                  </p>
+                </>
+              )}
+              {modal === "clear" && (
+                <>
+                  <label>
+                    ¿Qué verificaste sobre «{item.doubt}»?
+                    <select name="verdict" defaultValue="ok">
+                      <option value="ok">
+                        Está aclarada, la ficha es válida
+                      </option>
+                      {known
+                        .filter((c) => c.id !== item.id && !c.same)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Es la misma que {c.id} · {nameOf(c)} ·{" "}
+                            {when(c.events[0], now)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <p className="help">
+                    Si es la misma, esta ficha se conserva unida a la otra y
+                    deja de sumar un arribo. Se puede separar después.
+                  </p>
+                </>
+              )}
+              {modal === "day" && (
+                <>
+                  <p>
+                    {role} · {summary}
+                  </p>
+                  {select(
+                    "Cobertura de hoy",
+                    "coverage",
+                    [
+                      "Revisé todo y hubo pedidos",
+                      "Revisé todo y hubo cero pedidos",
+                      "Cobertura parcial",
+                      "No pude verificar la jornada",
+                    ],
+                    db.days[dayKey],
+                  )}
+                  {mine.some((c) => !group(c)) && (
+                    <p>
+                      Tenés {mine.filter((c) => !group(c)).length} por
+                      responder. Quedan abiertas para mañana.
+                    </p>
+                  )}
+                  <p className="help">
+                    Usá cero solo si verificaste la jornada completa. En la
+                    demo, el cierre resume la cuenta de este perfil.
+                  </p>
+                </>
+              )}
+              {modal === "guide" && (
+                <>
+                  <p>
+                    Usá datos ficticios. Todo queda en este navegador. Cambiar
+                    el perfil simula la vista de otra persona.
+                  </p>
+                  <ol>
+                    <li>
+                      Tocá Nueva y registrá una consulta con sus horas reales.
+                      En Escribir o dictar podés contarla en una frase.
+                    </li>
+                    <li>
+                      Abrí una consulta pendiente, elegí Derivar y seleccioná
+                      Asesor R07. Después cambiá a ese perfil.
+                    </li>
+                    <li>
+                      Buscá el mismo código y tocá Ya respondí. Si más tarde
+                      pasa algo importante, sumá una novedad. Es opcional.
+                    </li>
+                    <li>
+                      En el cuadro de búsqueda escribí 1012 para encontrar una
+                      consulta por su hora, o «el del departamento respondió
+                      1530» para contar una novedad.
+                    </li>
+                    <li>
+                      En la ficha, el lápiz corrige un dato y conserva el
+                      anterior.
+                    </li>
+                  </ol>
+                  <button
+                    type="button"
+                    className="outline"
+                    onClick={() => show("reset")}
+                  >
+                    <RotateCcw />
+                    Reiniciar demo
+                  </button>
+                </>
+              )}
+              {modal === "reset" && (
+                <p>
+                  Se borrarán los cambios locales de la demo y se restaurarán
+                  las consultas ficticias.
+                </p>
+              )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button className="primary save">
+                {modal === "pass" ? <Send /> : <Check />}
                 {
-                  new: "Guardar consulta",
-                  answer: "Guardar atención",
-                  pass: "Confirmar pase",
-                  flag: "Enviar a revisión",
-                  clear: "Confirmar revisión",
-                  day: "Guardar cierre",
-                  reset: "Restaurar ejemplos",
-                  guide: "Entendido",
-                }[modal]
-              }
-            </button>
-          </form>
-        )}
+                  {
+                    pass: "Confirmar pase",
+                    flag: "Enviar a revisión",
+                    clear: "Confirmar revisión",
+                    day: "Guardar cierre",
+                    reset: "Restaurar ejemplos",
+                    guide: "Entendido",
+                  }[modal]
+                }
+              </button>
+            </form>
+          )}
       </dialog>
     </div>
   );

@@ -6,19 +6,30 @@ La verificación comprueba que el programa aplique las reglas previstas. La vali
 
 ## Pruebas reproducibles de D02
 
-Seguí las [instrucciones de instalación y pruebas](../README.md). La [configuración de Playwright](../playwright.config.ts) ejecuta cada escenario de [flow.spec.ts](../tests/flow.spec.ts) en Chromium con ventanas de 390 × 844 y 1366 × 860 píxeles. El reloj se fija en hora argentina. Las pruebas abren el archivo compilado en contextos independientes.
+Seguí las [instrucciones de instalación y pruebas](../README.md). La [configuración de Playwright](../playwright.config.ts) ejecuta cada escenario de [flow.spec.ts](../tests/flow.spec.ts) de [seguimiento.spec.ts](../tests/seguimiento.spec.ts) y las frases de [interpret.spec.ts](../tests/interpret.spec.ts) en Chromium con ventanas de 390 × 844 y 1366 × 860 píxeles. El reloj se fija en hora argentina. Las pruebas abren el archivo compilado en contextos independientes.
 
 | Escenario | Qué comprueba | Requisitos |
 | --- | --- | --- |
 | Pase, acuse y H2 con carga posterior | Ausencia en la bandeja de otro perfil, espera abierta tras H1, rechazo de las 09:59 y de las 10:01 para el receptor del pase de las 10:02, demora de 25 min, cuatro eventos y recuperación al recargar | RF01–RF03 |
 | Duda, aclaración y cierre | Marca de duplicado, retiro de la marca y conservación del cierre parcial | RF04–RF05 |
-| Alta y atención en un paso | Dos eventos y confirmación obligatoria para registrar cero minutos | RF01, RF03 |
+| Alta y atención en un paso | Rechazo de un alta sin hora, dos eventos y confirmación obligatoria para registrar cero minutos | RF01, RF03 |
 | Cierre incompatible | Rechazo de cero pedidos para un perfil que ya recibió consultas ese día | RF05 |
 | Atención sin hora | Exige motivo, conserva H2 y su día al recargar y omite la duración | RF03, RF06 |
 | Arribo sin hora con pase | Rechaza una fecha futura, conserva el día original y no inventa una demora | RF01–RF03, RF06 |
-| Cambio de día | De 23:55 a 00:10 del día siguiente se muestran 15 minutos antes y después de guardar | RF01, RF03 |
+| Cambio de día | De 23:55 a 00:10 del día siguiente se muestran 15 minutos antes y después de guardar. El día de respuesta es obligatorio | RF01, RF03 |
+| Saludo y respuesta desde la lista | El saludo conserva la espera. La respuesta posterior mide 25 min sobre la misma ficha | RF01, RF03 |
+| Carga seguida y borrador | Corregir reemplaza la ficha sin duplicarla, se avisa un posible duplicado y el borrador sobrevive a recargar | RF01, RF04, RF06 |
+| Nota de texto | Propone sin guardar, exige lo que falta y mide 575 min entre las 23:40 y las 09:15 | RF01, RF03 |
+| Ciclo completo | Novedades, cierre y reapertura con un arribo, una H2 y 15 min | RF10 |
+| Pases antes y después de H2 | Dos pases, 35 min y aviso de quien derivó sin otra ficha | RF02, RF10 |
+| Varios días | Lo pendiente no se cierra solo y una respondida se retoma al otro día | RF06, RF10 |
+| Consultas parecidas y cambio de canal | Se distinguen por hora o seña. Se continúa o se une sin sumar arribos | RF06, RF09 |
+| Correcciones | De 25 a 30 min con valor anterior, H2 que pasa a saludo y anulación visible | RF04 |
+| Novedad en una frase | Conserva H2, pide las horas que faltan y no cambia nada antes de elegir ficha | RF10 |
+| Datos anteriores | Registros y borradores previos se abren sin cambios | RN02 |
+| Lectura de frases | Horas, días, canales y acciones. Importes ignorados y ambigüedades vacías | RF01, RF03 |
 
-**Resultado del ensayo de D02.** Pasaron las 14 ejecuciones de los siete escenarios en dos tamaños de ventana. Falta probar teléfonos físicos, sesiones independientes y redes inestables.
+**Resultado del ensayo de D02.** Pasaron las 70 ejecuciones: diecinueve recorridos y dieciséis frases, en dos tamaños de ventana. Falta probar teléfonos físicos, sesiones independientes y redes inestables.
 
 ## Pruebas pendientes antes de usar datos reales
 

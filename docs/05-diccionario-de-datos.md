@@ -74,7 +74,16 @@ Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. 
 | `Case.events[]` | Secuencia de objetos `Hit`. La ficha contiene sus eventos, sin identificador independiente de evento. |
 | `Hit.kind`, `by`, `detail` | Clase, perfil y detalle. Canal, acción o destino aún comparten texto de presentación según el evento. |
 | `Hit.at`, `saved` | Milisegundos desde época Unix para hecho y carga. Si solo se conoce la fecha del arribo o de H2, `at` queda en `null` y se conservan `day` (AAAA-MM-DD) y `reason`. La marca de carga permanece independiente. |
+| `Hit.kind = "Acuse"` | Primera comunicación humana que no resuelve (H1). Surge del aviso al derivar o de elegir «Solo saludar o avisar». Mantiene abierta la espera. |
 | `Case.doubt` | Motivo de revisión. El filtro de bandeja no equivale al estado estadístico de observación. |
 | `State.days` | Cierre resumido por perfil y día. Falta desagregar por cuenta, canal y tramo. |
+| `Case.ref` | Seña opcional para reconocer la ficha, por ejemplo «2 amb. con balcón». Se rechaza lo que parece un teléfono o un mail. No detecta nombres. Excluirla de la exportación de análisis. |
+| `Case.same` | Código de la ficha principal si se verificó que es el mismo pedido (`id_principal`). La ficha unida se conserva y no aporta un arribo. |
+| `Hit.kind = "Novedad"` | Hito opcional: el interesado escribió, se le respondió, visita coordinada, se espera al interesado o queda por contactarlo. |
+| `Hit.kind = "Cierre"` | Resultado general elegido por una persona. Una novedad posterior reabre la ficha. |
+| `Hit.kind = "Corrección"` | Registro de una rectificación. `of` indica la posición del hecho y `changes` guarda campo, valor anterior y nuevo. `saved` es cuándo, `by` quién y `detail` el motivo. No es un hecho de la atención. |
+| `Hit.void` | Hecho anulado. Permanece en la ficha y se excluye de demoras y estados. |
+| Situación | No se guarda. `situation()` la deduce de H2, novedades y cierres válidos. La duda y el responsable son independientes. |
+| `Draft` | Borrador de captura. Se guarda aparte, por perfil y ficha, hasta confirmar. No es un registro del estudio ni integra `State`. El texto libre se descarta al guardar. |
 
 [Ver requisitos y alcance →](06-requerimientos.md)
