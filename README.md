@@ -23,17 +23,19 @@ Los arribos permiten estudiar la demanda y evaluar los tiempos entre pedidos com
 
 [Reproducir el ejemplo paso a paso](docs/08-flujos-de-usuario.md) · [Entender cómo se calcula la demora](docs/02-modelo-conceptual.md)
 
-**Dos formas de carga.** «Con botones» pide pocos toques y la hora en cuatro números (`1015`). «Texto, chat o captura» acepta una frase (`WhatsApp alquiler 1015, respondí 1028`), mensajes copiados de WhatsApp, una captura, varias consultas juntas o celdas de una planilla. Siempre propone una ficha para revisar antes de guardar. La lectura ocurre en el navegador y no conserva mensajes ni imágenes. El dictado depende del teclado del teléfono.
+**Dos formas de carga.** «Con botones» pide pocos toques y la hora en cuatro números (`1015`). «Texto, chat o captura» acepta una frase (`WhatsApp alquiler 1015, respondí 1028`), mensajes copiados de WhatsApp, una captura, varias consultas juntas o celdas de una planilla. Propone la llegada y la primera respuesta en un resumen, y nada se guarda hasta confirmarlo. En la computadora alcanza con `Ctrl+V` sobre la bandeja. Si el chat no corresponde a la ficha abierta, trae dos pedidos o parece una charla personal, lo pregunta. La lectura ocurre en el navegador y no conserva mensajes ni imágenes. El dictado depende del teclado del teléfono.
 
-**Capturas, en etapa experimental.** Necesitan abrir la aplicación con `npm run dev` o `npm run preview`. El archivo suelto `dist/index.html` no puede cargar el lector. Las horas que no se leen con seguridad se preguntan.
+**Capturas, en etapa experimental.** Necesitan abrir la aplicación con `npm run dev` o `npm run preview`. El archivo suelto `dist/index.html` no puede cargar el lector. Las horas que no se leen con seguridad se preguntan. También se pregunta quién escribió si la imagen no lo muestra, y si un mensaje dudoso ya era una respuesta.
 
 **Después de responder.** El cuadro de búsqueda encuentra una consulta por su seña, su código o la hora del primer mensaje (`1012`). También lee novedades, como `el del departamento respondió 1530`, y siempre pide elegir la ficha. El seguimiento es opcional. El lápiz corrige un dato y conserva el valor anterior.
 
 **Si falta la hora**, probá «No sé la hora» al registrar el pedido o la atención. La ficha conserva el día y el motivo. Si ambas horas son fiables, vas a ver la demora antes de confirmar. El registro de cero minutos requiere confirmar que ambos hechos ocurrieron en el mismo minuto.
 
+**Cierre y datos del estudio.** En **Jornada** cada persona cuenta en sus chats cuántas consultas recibió, y recién después la app lo compara con lo cargado. **Enviar los datos al equipo** arma un archivo sin señas ni mensajes. El equipo puede unir los archivos de varios teléfonos y descargar consultas, hechos y cobertura en CSV. Como no hay servidor, una derivación llega al otro teléfono con un aviso que se copia y se pega.
+
 ## Arquitectura
 
-La interfaz usa **React y TypeScript**. Vite genera un HTML autónomo con estilos, iconos y fuentes. Los ejemplos se guardan en `localStorage` cuando está disponible. El selector de perfiles simula las bandejas. Cualquier persona con acceso al navegador puede cambiar de perfil. Dos dispositivos no comparten registros.
+La interfaz usa **React y TypeScript**. Vite genera un HTML autónomo con estilos, iconos y fuentes. Los ejemplos se guardan en `localStorage` cuando está disponible. El selector de perfiles simula las bandejas. Cualquier persona con acceso al navegador puede cambiar de perfil. Dos dispositivos no comparten registros: se pasan avisos de derivación y archivos cuando una persona los envía. En iPhone conviene instalar la app en la pantalla de inicio, porque Safari puede borrar los datos de un sitio sin uso.
 
 ## Documentación
 
@@ -75,6 +77,6 @@ También podés abrir `dist/index.html` directamente para probar la interfaz. Us
 
 ## Estado y próximos pasos
 
-El prototipo D02 permite ensayar el registro, la derivación, la primera atención, el seguimiento opcional, las correcciones, la revisión y el cierre diario. Sigue pendiente probar el flujo en teléfonos físicos, medir el esfuerzo de carga e implementar los controles de integridad, el almacenamiento compartido, los permisos y la exportación antes del piloto.
+El prototipo D02 permite ensayar el registro, la derivación, la primera atención, el seguimiento opcional, las correcciones, la revisión, el cierre diario y la exportación por archivos. Sigue pendiente probar el flujo en teléfonos físicos, medir el esfuerzo de carga e implementar el almacenamiento compartido y los permisos antes del piloto. Para empezar un ensayo sin ejemplos, elegí **Cómo probar**, **Reiniciar demo** y **Empezar con la lista vacía**.
 
 **Al contribuir**, actualizá la documentación correspondiente junto con los cambios de comportamiento o arquitectura. Registrá las decisiones relevantes en [docs/adr](docs/adr/). Usá solo ejemplos ficticios. Mantené fuera del repositorio las exportaciones, conversaciones, capturas de terceros y credenciales.

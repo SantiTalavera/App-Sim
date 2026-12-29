@@ -23,7 +23,8 @@ import {
   UserRound,
   Send,
   Search,
-  ClipboardCheck,
+  ClipboardPaste,
+  FileUp,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
 import "./style.css";
@@ -37,12 +38,17 @@ import {
   emptyTime,
   keepDraft,
   laterDay,
+  ownWhatsApp,
   lastPassOf,
+  nextId,
+  prefer,
+  preferences,
   record,
   tidy,
   timeProblem,
   type Draft,
 } from "./draft";
+import { Day, dayName, unclosed } from "./Day";
 import { Detail } from "./Detail";
 import { EventTime } from "./EventTime";
 import { locate, search as find } from "./find";
@@ -60,6 +66,8 @@ import { Follow } from "./Follow";
 import { arrive, install } from "./install";
 import { interpret, interpretUpdate } from "./interpret";
 import { Several } from "./Several";
+import { ticket } from "./study";
+import { Team } from "./Team";
 import {
   answer,
   clock,
@@ -79,6 +87,7 @@ import {
   key,
   load,
   local,
+  parse,
   roles,
   seed,
   title,
@@ -87,17 +96,18 @@ import {
   type State,
 } from "./model";
 
-const tabs = ["Por responder", "Respondidas", "Terminadas"];
+const tabs = ["Sin respuesta", "Respondidas", "Terminadas"];
 const names = {
   new: "Nueva consulta",
   several: "Varias consultas",
-  answer: "Registrar atención",
+  answer: "Primera respuesta",
   follow: "Novedad",
   fix: "Corregir",
   pass: "Derivar consulta",
   flag: "Enviar a revisión",
   clear: "Revisar duda",
   day: "Cierre de jornada",
+  team: "Datos del estudio",
   guide: "Cómo probar el flujo",
   reset: "Reiniciar el prototipo",
 };
@@ -106,7 +116,8 @@ type Session = {
   id: number;
   fromList?: boolean;
   initial?: Draft;
-  batch?: { drafts: Draft[]; table?: Table };
+  batch?: { drafts: Draft[]; table?: Table; note?: string };
+  day?: string;
   incoming?: { text: string; files: File[] };
   chat?: Chat;
   follow?: FollowDraft;
@@ -148,14 +159,21 @@ function heading(c: Case, tab: number, today: string) {
 function App() {
   const [db, save] = useState<State>(load);
   const [now, setNow] = useState(clock);
-  const [role, setRole] = useState(roles[0]);
+  const [role, setRole] = useState(() => {
+    const { role } = preferences();
+    return role && roles.includes(role) ? role : roles[0];
+  });
   const [mobile, setMobile] = useState(false);
   const [tab, setTab] = useState(0);
   const [focus, setFocus] = useState("");
   const [modal, setModal] = useState<Modal | null>(null);
   const [message, toast] = useState("");
   // Deshacer la última captura para corregirla, mientras nada más haya cambiado.
-  const [last, setLast] = useState<{ after: State; undo: () => void }>();
+  const [last, setLast] = useState<{
+    after: State;
+    undo: () => void;
+    name?: string;
+  }>();
   const [error, warn] = useState("");
   const [offline, volatile] = useState(false);
   const [search, filter] = useState("");
@@ -190,6 +208,37 @@ function App() {
     else ref.current?.close();
   }, [modal]);
   useEffect(() => {
+    // Otra pestaña guardó algo: se toma en vez de pisarlo.
+    const sync = (e: StorageEvent) => {
+      if (e.key !== key || !e.newValue) return;
+      try {
+        save(parse(e.newValue));
+      } catch {
+        /* Se conserva lo que esta pestaña tiene */
+      }
+    };
+    addEventListener("storage", sync);
+    // Pide que el teléfono no borre los registros si le falta espacio.
+    void navigator.storage?.persist?.().catch(() => {});
+    return () => removeEventListener("storage", sync);
+  }, []);
+  useEffect(() => {
+    // Con la bandeja a la vista, pegar alcanza para empezar.
+    const paste = (e: ClipboardEvent) => {
+      const busy =
+        ref.current?.open ||
+        (e.target as HTMLElement).closest?.("input, textarea, select");
+      if (busy || !e.clipboardData) return;
+      const text = e.clipboardData.getData("text/plain");
+      const files = text ? [] : [...e.clipboardData.files];
+      if (!text.trim() && !files.length) return;
+      e.preventDefault();
+      show("new", { incoming: { text, files } });
+    };
+    addEventListener("paste", paste);
+    return () => removeEventListener("paste", paste);
+  }, []);
+  useEffect(() => {
     void arrive().then((incoming) => incoming && show("new", incoming));
   }, []);
   const mine = db.cases.filter((x) => x.owner === role);
@@ -211,8 +260,10 @@ function App() {
               : (b.events[0].at ?? lastMove(b)) -
                 (a.events[0].at ?? lastMove(a)),
           );
-  const item = known.find((x) => x.id === focus) ?? list[0];
+  // Nada se elige solo: una ficha abierta invita a cargar ahí lo que es de otra.
+  const item = known.find((x) => x.id === focus);
   const first = item?.events[0];
+  const missed = unclosed(db, role);
   const today = local(now).slice(0, 10);
   const dayKey = role + today;
   function show(m: Modal, next: Omit<Session, "id"> = {}) {
@@ -236,7 +287,7 @@ function App() {
     setLast(undefined);
     setModal(null);
   }
-  function capture(draft: Draft, again: boolean) {
+  function capture(draft: Draft, again: boolean, rest?: Chat) {
     const target = modal === "answer" ? item : undefined;
     const c = record(draft, role, db.cases, target);
     const after = {
@@ -267,6 +318,10 @@ function App() {
           : (wait ?? "Sin demora calculable"));
     setNow(clock());
     save(after);
+    if (rest) {
+      view(group(c), c.id);
+      return show("new", { chat: rest, notice: { text, undo } });
+    }
     if (again) {
       toast("");
       view();
@@ -325,11 +380,54 @@ function App() {
   function resume(c: Case, draft: Draft, chat?: Chat) {
     keepDraft(draftKey(role));
     setFocus(c.id);
-    if (chat) return show("follow", { chat });
+    if (chat)
+      return show(answer(c) || c.owner !== role ? "follow" : "answer", {
+        chat,
+      });
     const item = { ...newItem(steps.wrote), time: draft.start };
     show("follow", {
       follow: { ...blankFollow(), items: [item], via: draft.channel },
     });
+  }
+  /** Una derivación que llegó por mensaje: conserva su llegada y su identidad. */
+  function receive(c: Case) {
+    const old = db.cases.find((x) => x.uid === c.uid);
+    setModal(null);
+    if (old) {
+      view(group(old), old.id, true);
+      return toast("Ya la tenías: es " + old.id);
+    }
+    const taken = db.cases.some((x) => x.id === c.id);
+    const next = {
+      ...c,
+      id: taken ? nextId(db.cases) : c.id,
+      owner: role,
+      same: undefined,
+    };
+    save({ ...db, cases: [next, ...db.cases] });
+    view(group(next), next.id, true);
+    toast(next.id + " recibida. Conserva su hora de llegada");
+    setLast(undefined);
+  }
+  async function hand(c: Case) {
+    const text = ticket(
+      c,
+      "Consulta derivada: " +
+        nameOf(c) +
+        ". Llegó " +
+        when(c.events[0], clock()) +
+        ".",
+    );
+    try {
+      if (navigator.share && matchMedia("(pointer: coarse)").matches)
+        return await navigator.share({ text });
+      await navigator.clipboard.writeText(text);
+      toast("Aviso copiado. Pegalo en el chat con " + c.owner);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError")
+        window.prompt("Copiá este aviso y mandáselo a " + c.owner, text);
+    }
+    setLast(undefined);
   }
   function saveCase(c: Case, msg: string) {
     save({ ...db, cases: db.cases.map((x) => (x.id === c.id ? c : x)) });
@@ -347,27 +445,11 @@ function App() {
     const real = clock();
     setNow(real);
     if (modal === "reset") {
-      save(seed());
+      const empty = get("start") === "vacia";
+      save(empty ? { cases: [], days: {} } : seed());
       clearDrafts();
       view();
-      setRole(roles[0]);
-      toast("Ejemplos restaurados");
-      setModal(null);
-      return;
-    }
-    if (modal === "day") {
-      if (
-        get("coverage").includes("cero") &&
-        db.cases.some(
-          (x) =>
-            !x.same && x.events[0].by === role && dayOf(x.events[0]) === today,
-        )
-      )
-        return warn(
-          "Ya hay pedidos registrados en esta cuenta hoy. Revisá la cobertura.",
-        );
-      save({ ...db, days: { ...db.days, [dayKey]: get("coverage") } });
-      toast("Cierre guardado en este navegador");
+      toast(empty ? "Lista vacía" : "Ejemplos restaurados");
       setModal(null);
       return;
     }
@@ -375,6 +457,7 @@ function App() {
       setModal(null);
       return;
     }
+    if (!item || !first) return;
     const c = { ...item, events: [...item.events] };
     if (modal === "pass") {
       const dest = get("dest");
@@ -392,11 +475,15 @@ function App() {
       const wrong = inconsistency(c);
       if (wrong) return warn(wrong);
       c.owner = dest;
-      publish(
-        c,
-        c.id + " pasó a " + dest + ". Cambiá de perfil para verla.",
-        true,
-      );
+      publish(c, c.id + " pasó a " + dest, true);
+      setLast({
+        after: {
+          ...db,
+          cases: [c, ...db.cases.filter((y) => y.id !== c.id)],
+        },
+        name: "Avisarle",
+        undo: () => void hand(c),
+      });
     } else if (modal === "flag") {
       c.doubt = get("reason");
       c.events.push(hit("Revisión", real, role, c.doubt));
@@ -465,6 +552,10 @@ function App() {
             <CalendarCheck />
             Mi jornada{db.days[dayKey] && <Check size={16} />}
           </button>
+          <button onClick={() => show("team")}>
+            <FileUp />
+            Datos del estudio
+          </button>
         </div>
         <div className="foot">
           <button onClick={() => show("guide")}>
@@ -492,6 +583,7 @@ function App() {
             value={role}
             onChange={(e) => {
               setRole(e.target.value);
+              prefer({ role: e.target.value });
               view();
               toast("Vista de " + e.target.value);
             }}
@@ -544,6 +636,16 @@ function App() {
                 onChange={(e) => filter(e.target.value)}
               />
             </div>
+            {!query && missed.length > 0 && (
+              <button
+                className="review quiet"
+                onClick={() => show("day", { day: missed[0] })}
+              >
+                <CalendarCheck size={15} />
+                Sin cierre: {missed.slice(0, 3).map(dayName).join(", ")}
+                {missed.length > 3 && " y " + (missed.length - 3) + " más"}
+              </button>
+            )}
             {!query && mine.some((c) => c.doubt) && (
               <button
                 className="review"
@@ -578,7 +680,7 @@ function App() {
                     <h3 className="divider">{head}</h3>
                   )}
                   <div
-                    className={"record " + (c.id === item.id ? "chosen" : "")}
+                    className={"record " + (c.id === item?.id ? "chosen" : "")}
                   >
                     <button className="openRecord" onClick={() => choose(c)}>
                       <span
@@ -673,6 +775,7 @@ function App() {
               now={now}
               joined={db.cases.filter((c) => c.same === item.id)}
               back={() => setMobile(false)}
+              hand={() => void hand(item)}
               open={(id) => setFocus(id)}
               fix={(index) => show("fix", { index })}
               act={(what) => {
@@ -683,8 +786,13 @@ function App() {
             />
           ) : (
             <article className="idle">
-              <ClipboardCheck size={44} />
-              <h3>Bandeja al día</h3>
+              <ClipboardPaste size={36} />
+              <h3>Pegá un chat acá</h3>
+              <p>
+                Copiá los mensajes en WhatsApp Web y apretá <kbd>Ctrl</kbd>{" "}
+                <kbd>V</kbd>. Pueden ser varios chats juntos, o una captura.
+              </p>
+              <p>O elegí una consulta de la lista para ver su historia.</p>
             </article>
           )}
         </div>
@@ -706,7 +814,9 @@ function App() {
       {message && (
         <div className="toast" role="status">
           {message}
-          {last?.after === db && <button onClick={last.undo}>Corregir</button>}
+          {last && (last.name || last.after === db) && (
+            <button onClick={last.undo}>{last.name ?? "Corregir"}</button>
+          )}
         </div>
       )}
       <dialog
@@ -721,11 +831,14 @@ function App() {
             cases={known}
             target={modal === "answer" ? item : undefined}
             initial={session.initial}
+            chat={session.chat}
+            asNew={(chat) => show("new", { chat })}
+            receive={receive}
             carry={session.carry}
             notice={session.notice}
             incoming={session.incoming}
-            several={(drafts, table) =>
-              show("several", { batch: { drafts, table } })
+            several={(drafts, table, note) =>
+              show("several", { batch: { drafts, table, note } })
             }
             asUpdate={(text) => {
               keepDraft(draftKey(role));
@@ -746,6 +859,7 @@ function App() {
             drafts={session.batch.drafts}
             ignored={session.batch.table?.ignored}
             skipped={session.batch.table?.skipped}
+            note={session.batch.note}
             save={saveSeveral}
             close={() => setModal(null)}
           />
@@ -763,6 +877,7 @@ function App() {
                 c.id + " actualizada · " + situationText[situation(c)],
               )
             }
+            asNew={(chat) => show("new", { chat })}
             answerWith={(initial) =>
               show("answer", { fromList: session.fromList, initial })
             }
@@ -786,7 +901,50 @@ function App() {
             close={() => setModal(null)}
           />
         )}
+        {modal === "day" && (
+          <Day
+            key={session.id}
+            db={db}
+            role={role}
+            day={session.day}
+            save={(day, closing, checked) => {
+              const at = clock();
+              setNow(at);
+              save({
+                cases: db.cases.map((c) =>
+                  checked.includes(c.id)
+                    ? {
+                        ...c,
+                        events: [
+                          ...c.events,
+                          hit("Control", at, role, "Revisado al cerrar el día"),
+                        ],
+                      }
+                    : c,
+                ),
+                days: { ...db.days, [role + day]: closing },
+              });
+              toast("Cierre guardado · " + dayName(day));
+              setLast(undefined);
+              setModal(null);
+            }}
+            add={(day) =>
+              show("new", {
+                carry: { channel: ownWhatsApp(role), start: emptyTime(day) },
+              })
+            }
+            answer={(c) => {
+              setFocus(c.id);
+              show("answer", { fromList: true });
+            }}
+            send={() => show("team")}
+            close={() => setModal(null)}
+          />
+        )}
+        {modal === "team" && <Team db={db} close={() => setModal(null)} />}
         {modal &&
+          modal !== "day" &&
+          modal !== "team" &&
           modal !== "new" &&
           modal !== "several" &&
           modal !== "answer" &&
@@ -803,12 +961,12 @@ function App() {
                   <X />
                 </button>
               </div>
-              {["pass", "flag", "clear"].includes(modal) && (
+              {["pass", "flag", "clear"].includes(modal) && item && first && (
                 <p className="hint">
                   {item.id} · {nameOf(item)} · {when(first, now)}
                 </p>
               )}
-              {modal === "pass" && (
+              {modal === "pass" && item && first && (
                 <>
                   {select(
                     "Derivar a",
@@ -844,7 +1002,7 @@ function App() {
                   </p>
                 </>
               )}
-              {modal === "clear" && (
+              {modal === "clear" && item && (
                 <>
                   <label>
                     ¿Qué verificaste sobre «{item.doubt}»?
@@ -868,34 +1026,6 @@ function App() {
                   </p>
                 </>
               )}
-              {modal === "day" && (
-                <>
-                  <p>
-                    {role} · {summary}
-                  </p>
-                  {select(
-                    "Cobertura de hoy",
-                    "coverage",
-                    [
-                      "Revisé todo y hubo pedidos",
-                      "Revisé todo y hubo cero pedidos",
-                      "Cobertura parcial",
-                      "No pude verificar la jornada",
-                    ],
-                    db.days[dayKey],
-                  )}
-                  {mine.some((c) => !group(c)) && (
-                    <p>
-                      Tenés {mine.filter((c) => !group(c)).length} por
-                      responder. Quedan abiertas para mañana.
-                    </p>
-                  )}
-                  <p className="help">
-                    Usá cero solo si verificaste la jornada completa. En la
-                    demo, el cierre resume la cuenta de este perfil.
-                  </p>
-                </>
-              )}
               {modal === "guide" && (
                 <>
                   <p>
@@ -904,17 +1034,17 @@ function App() {
                   </p>
                   <ol>
                     <li>
-                      Tocá Nueva y registrá una consulta con sus horas reales.
-                      En Texto, chat o captura podés contarla en una frase,
-                      pegar mensajes o elegir una captura.
+                      Tocá Nueva y pegá un chat, elegí una captura o contalo en
+                      una frase. También podés pegar varios chats juntos. Con
+                      botones se carga a mano.
                     </li>
                     <li>
-                      Abrí una consulta pendiente, elegí Derivar y seleccioná
-                      Asesor R07. Después cambiá a ese perfil.
+                      Si la consulta ya estaba en la lista, tocá Ya respondí
+                      cuando la contestes. No hace falta cargar cada mensaje.
                     </li>
                     <li>
-                      Buscá el mismo código y tocá Ya respondí. Si más tarde
-                      pasa algo importante, sumá una novedad. Es opcional.
+                      Para derivar, abrí la consulta y tocá Derivar. Cambiá de
+                      perfil para verla del otro lado.
                     </li>
                     <li>
                       En el cuadro de búsqueda escribí 1012 para encontrar una
@@ -922,8 +1052,8 @@ function App() {
                       1530» para contar una novedad.
                     </li>
                     <li>
-                      En la ficha, el lápiz corrige un dato y conserva el
-                      anterior.
+                      Al final del día, en Jornada, contá cuántas te entraron.
+                      El lápiz de cada hecho corrige sin borrar lo anterior.
                     </li>
                   </ol>
                   <button
@@ -937,10 +1067,22 @@ function App() {
                 </>
               )}
               {modal === "reset" && (
-                <p>
-                  Se borrarán los cambios locales de la demo y se restaurarán
-                  las consultas ficticias.
-                </p>
+                <>
+                  <p>Se borra todo lo cargado en este navegador.</p>
+                  <label className="tick">
+                    <input
+                      type="radio"
+                      name="start"
+                      value="ejemplos"
+                      defaultChecked
+                    />
+                    Volver a los ejemplos ficticios
+                  </label>
+                  <label className="tick">
+                    <input type="radio" name="start" value="vacia" />
+                    Empezar con la lista vacía
+                  </label>
+                </>
               )}
               {error && (
                 <p className="error" role="alert">
@@ -954,8 +1096,7 @@ function App() {
                     pass: "Confirmar pase",
                     flag: "Enviar a revisión",
                     clear: "Confirmar revisión",
-                    day: "Guardar cierre",
-                    reset: "Restaurar ejemplos",
+                    reset: "Reiniciar",
                     guide: "Entendido",
                   }[modal]
                 }

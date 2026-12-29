@@ -1,96 +1,262 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
+  assign,
   dated,
   firstReply,
   needsDay,
+  others,
+  ours,
   propose,
   proposeNext,
-  sense,
+  theirs,
+  verdict,
+  whoIsWho,
   type Chat,
+  type Message,
   type Pick,
 } from "./chat";
 import { Choices } from "./Choices";
-import { today, yesterday } from "./draft";
-import { answer, type Case } from "./model";
+import { preferences, today, yesterday } from "./draft";
+import { answer, local, type Case } from "./model";
+import type { Act } from "./speech";
 
 type Props = {
   chat: Chat;
   target?: Case;
   /** Se informa cada cambio: el botón principal vive en el formulario. */
-  change: (chat: Chat, pick: Pick) => void;
+  change: (chat: Chat, pick: Pick, mine?: string) => void;
   discard: () => void;
+  /** Lo que se va a guardar, entre las dudas y la conversación. */
+  children?: ReactNode;
 };
 const side: Record<string, string> = {
   izquierda: "Los de la izquierda",
   derecha: "Los de la derecha",
 };
 const visible = 14;
+/** Por qué un mensaje nuestro no cuenta como respuesta. */
+const plainly: Partial<Record<Act, string>> = {
+  saludo: "saludo",
+  automático: "automático",
+  derivación: "derivación",
+  disculpa: "disculpa",
+  promesa: "aviso",
+  presentación: "presentación",
+};
+const timeText = (m: Message) =>
+  m.time || (m.maybe?.length ? m.maybe.join(" o ") + "?" : "sin hora");
 
 /** Los mensajes leídos, con la llegada y la respuesta propuestas a la vista. */
-export function Messages({ chat, target, change, discard }: Props) {
+export function Messages({ chat, target, change, discard, children }: Props) {
   const people = [...new Set(chat.messages.map((m) => m.who))];
-  const [client, setClient] = useState(
-    people.includes("izquierda") ? "izquierda" : people[0],
-  );
+  const guess = whoIsWho(chat.messages, preferences().name);
+  const [clients, setClients] = useState(guess.clients);
+  const [flip, setFlip] = useState<number[]>([]);
+  // Sin lados claros, la persona confirma quién escribió qué antes de seguir.
+  const [known, setKnown] = useState(guess.sure);
   const [base, setBase] = useState("");
   const [chosen, choose] = useState<Pick>();
+  const [skip, setSkip] = useState<number[]>([]);
+  const [first, setFirst] = useState<"" | "sí" | "antes" | "no">("");
+  const [apart, setApart] = useState<"" | "sí" | "no">("");
+  const [last, setLast] = useState(-1);
   const [all, showAll] = useState(false);
-  const messages = dated(chat.messages, base);
+
+  const shot = chat.how === "captura";
+  const messages = assign(dated(chat.messages, base), clients, flip);
   const pending = !!target && !answer(target);
-  const pick =
+  const read: Pick =
     chosen ??
     (target
-      ? proposeNext(messages, client, target)
-      : propose(messages, client));
+      ? proposeNext(messages, theirs, target, skip)
+      : propose(messages, theirs, skip));
+  // Nadie pidió nada: no hay llegada que marcar.
+  const found: Pick =
+    first === "no" ? { arrival: -1, reply: -1, notes: [] } : read;
+  const doubtful = known && found.maybe !== undefined ? found.maybe : -1;
+  const early =
+    known &&
+    doubtful < 0 &&
+    !target &&
+    !!(found.start || found.weak) &&
+    !first &&
+    !chosen;
+  const from = target
+    ? Math.max(
+        0,
+        messages.findIndex(
+          (m) =>
+            m.who === theirs &&
+            target.events[0].at !== null &&
+            m.day + "T" + m.time === local(target.events[0].at),
+        ),
+      )
+    : found.arrival;
+  const more =
+    known && doubtful < 0 && !early && (!target || pending)
+      ? others(messages, { ...found, arrival: from })
+      : [];
+  const pick: Pick = {
+    ...found,
+    ...(first === "antes" ? { earlier: true } : {}),
+    ...(shot && !chosen && found.reply < 0 ? { unseen: true } : {}),
+    ...(apart === "sí" ? { others: more } : {}),
+    ask: !known
+      ? shot
+        ? "Primero confirmá quién escribió cada mensaje."
+        : "Primero elegí quién consulta."
+      : doubtful >= 0 || early || (more.length > 0 && !apart)
+        ? "Falta que contestes la pregunta de arriba."
+        : undefined,
+  };
   useEffect(
-    () => change({ ...chat, messages }, pick),
-    [client, base, chosen, chat],
+    () =>
+      change(
+        { ...chat, messages },
+        pick,
+        known && !shot && people.length <= 2
+          ? people.find((p) => !clients.includes(p))
+          : undefined,
+      ),
+    [clients, flip, known, base, chosen, skip, first, apart, chat],
   );
-  const start = Math.max(0, (pick.arrival < 0 ? pick.reply : pick.arrival) - 4);
+  function restart() {
+    choose(undefined);
+    setSkip([]);
+    setFirst("");
+    setApart("");
+    setLast(-1);
+  }
+  function swap(i: number) {
+    restart();
+    setFlip(flip.includes(i) ? flip.filter((n) => n !== i) : [...flip, i]);
+  }
+  function tap(i: number) {
+    if (!known) return shot ? swap(i) : undefined;
+    setFirst("");
+    setApart("");
+    setLast(i);
+    const { maybe: _, start: __, ...now } = found;
+    if (messages[i].who === ours)
+      return choose({ ...now, reply: now.reply === i ? -1 : i, notes: [] });
+    if (pending) return;
+    if (target) return choose({ ...now, arrival: now.arrival === i ? -1 : i });
+    choose({ arrival: i, ...firstReply(messages, theirs, i, skip), notes: [] });
+  }
+
+  const start = Math.max(
+    0,
+    Math.min(
+      ...[found.arrival, found.reply, doubtful].filter((i) => i >= 0),
+      messages.length - 1,
+    ) - 4,
+  );
   const shown = messages
     .map((m, i) => ({ m, i }))
     .filter(({ i }) => all || (i >= start && i < start + visible));
   const arrivalName = target ? "Escribió" : "Llegada";
   const replyName = target && !pending ? "Respondimos" : "Primera respuesta";
-  function tap(i: number, theirs: boolean) {
-    if (theirs) {
-      if (pending) return;
-      if (target)
-        return choose({ ...pick, arrival: pick.arrival === i ? -1 : i });
-      return choose({
-        arrival: i,
-        reply: firstReply(messages, client, i),
-        notes: [],
-      });
-    }
-    choose({ ...pick, reply: pick.reply === i ? -1 : i, notes: [] });
-  }
+  const tiny = shot && chat.messages.filter((m) => !m.time).length > 2;
+  const quote = (i: number) => (
+    <blockquote key={i}>
+      {messages[i].text || "Mensaje sin texto"}
+      <small>{timeText(messages[i])}</small>
+    </blockquote>
+  );
+  // La conversación completa solo aparece cuando hace falta mirarla.
+  const needed = (!known && shot) || (target ? found.reply : found.arrival) < 0;
+  const [seen, see] = useState(false);
+  const open = seen || needed;
   return (
     <div className="messages">
-      {chat.how === "captura" && (
+      {shot && (
         <p className="note">
-          Lectura experimental: compará con tu captura. La imagen ya se
-          descartó.
+          Compará con tu captura: la imagen ya se descartó.
+          {tiny &&
+            " Varias horas se ven muy chicas. Desde la computadora conviene copiar los mensajes y pegarlos."}
         </p>
       )}
-      {people.length > 1 && (
+      {(!known || open) &&
+        people.length === 2 &&
+        !chat.messages.some((m) => m.unsure) && (
+          <Choices
+            name="client"
+            label="¿Quién consulta?"
+            showLabel
+            value={known ? (clients[0] ?? "") : ""}
+            options={people.map((p) => [p, side[p] ?? p])}
+            change={(v) => {
+              restart();
+              setFlip([]);
+              setClients([v]);
+              setKnown(true);
+            }}
+          />
+        )}
+      {!shot && people.length === 1 && (!known || open) && (
         <Choices
           name="client"
-          label="¿Quién consulta?"
+          label={"¿Quién es " + people[0] + "?"}
           showLabel
-          value={client}
-          options={people.slice(0, 4).map((p) => [p, side[p] ?? p])}
+          value={!known ? "" : clients.length ? "interesado" : "nuestro"}
+          options={[
+            ["interesado", "Quien consulta"],
+            ["nuestro", "La inmobiliaria"],
+          ]}
           change={(v) => {
-            setClient(v);
-            choose(undefined);
+            restart();
+            setFlip([]);
+            setClients(v === "interesado" ? people : []);
+            setKnown(true);
           }}
         />
+      )}
+      {(!known || open) && people.length > 2 && !shot && (
+        <div className="choices" role="group" aria-label="¿Quiénes consultan?">
+          <span className="caption">¿Quiénes consultan?</span>
+          {people.map((p) => (
+            <label key={p}>
+              <input
+                type="checkbox"
+                name="client"
+                checked={clients.includes(p)}
+                onChange={() => {
+                  restart();
+                  setClients(
+                    clients.includes(p)
+                      ? clients.filter((x) => x !== p)
+                      : [...clients, p],
+                  );
+                  setKnown(true);
+                }}
+              />
+              <span>{p}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {!known && shot && (
+        <div className="question" role="group" aria-label="Quién escribió">
+          <p>
+            <b>No se ve bien quién escribió cada mensaje.</b> Dejé a la derecha
+            los que parecen nuestros. Tocá los que estén del lado equivocado.
+          </p>
+          <div>
+            <button type="button" onClick={() => setKnown(true)}>
+              Ya está bien
+            </button>
+          </div>
+        </div>
       )}
       {needsDay(chat.messages) && (
         <div className="shotDay">
           <Choices
             name="shotDay"
-            label="¿De qué día es la captura?"
+            label={
+              chat.messages.some((m) => m.day)
+                ? "¿De qué día es la captura?"
+                : "¿De qué día son estos mensajes?"
+            }
             showLabel
             value={
               !base
@@ -106,16 +272,15 @@ export function Messages({ chat, target, change, discard }: Props) {
               ["ayer", "Ayer"],
               ["otra", "Otra fecha"],
             ]}
-            change={(v) => {
-              choose(undefined);
+            change={(v) =>
               setBase(
                 v === "hoy"
                   ? today()
                   : v === "ayer"
                     ? yesterday()
                     : "2000-01-01",
-              );
-            }}
+              )
+            }
           />
           {base && base !== today() && base !== yesterday() && (
             <input
@@ -128,58 +293,163 @@ export function Messages({ chat, target, change, discard }: Props) {
           )}
         </div>
       )}
-      <p className="help">
-        {pending
-          ? "Tocá el mensaje con la primera respuesta concreta."
-          : "Tocá un mensaje para cambiar lo que propuse."}
-      </p>
-      {!all && shown.length < messages.length && (
+      {doubtful >= 0 && (
+        <div className="question" role="group" aria-label="Respuesta dudosa">
+          <p>
+            <b>¿Con este mensaje ya empezaron a resolver el pedido?</b>
+          </p>
+          {quote(doubtful)}
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                const { maybe: _, ...now } = found;
+                choose({ ...now, reply: doubtful });
+              }}
+            >
+              Sí, ya era una respuesta
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (chosen)
+                  choose({
+                    arrival: chosen.arrival,
+                    ...firstReply(messages, theirs, chosen.arrival, [
+                      ...skip,
+                      doubtful,
+                    ]),
+                    notes: chosen.notes,
+                  });
+                setSkip([...skip, doubtful]);
+              }}
+            >
+              No, todavía no
+            </button>
+          </div>
+        </div>
+      )}
+      {early && found.arrival >= 0 && (
+        <div className="question" role="group" aria-label="Primer pedido">
+          <p>
+            {found.weak ? (
+              <b>¿Acá pidió algo sobre un inmueble?</b>
+            ) : (
+              <>
+                <b>¿Este fue el primer pedido?</b> La conversación parece venir
+                de antes.
+              </>
+            )}
+          </p>
+          {quote(found.arrival)}
+          <div>
+            <button type="button" onClick={() => setFirst("sí")}>
+              {found.weak ? "Sí" : "Sí, empezó acá"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setFirst(found.weak ? "no" : "antes")}
+            >
+              {found.weak ? "No, no es una consulta" : "No, hay anteriores"}
+            </button>
+          </div>
+        </div>
+      )}
+      {more.length > 0 && !apart && (
+        <div className="question" role="group" aria-label="Otro pedido">
+          <p>
+            <b>Más adelante parece pedir otra cosa.</b> ¿Es una consulta nueva o
+            sigue con la misma búsqueda?
+          </p>
+          {more.map(quote)}
+          <div>
+            <button type="button" onClick={() => setApart("sí")}>
+              Es otra consulta
+            </button>
+            <button type="button" onClick={() => setApart("no")}>
+              Sigue la misma
+            </button>
+          </div>
+        </div>
+      )}
+      {known && !target && found.arrival < 0 && (
+        <div className="question" role="status">
+          <p>
+            <b>No encontré un pedido sobre un inmueble.</b> Si es una charla
+            personal, no hay nada que cargar. Si hubo un pedido, tocá ese
+            mensaje.
+          </p>
+        </div>
+      )}
+      {!pick.ask && children}
+      {!open && (
+        <button type="button" className="more" onClick={() => see(true)}>
+          Ver la conversación o corregir
+        </button>
+      )}
+      {open && known && (
+        <p className="help">
+          {pending
+            ? "Tocá el mensaje con la primera respuesta concreta."
+            : "Tocá un mensaje para cambiar lo que propuse."}
+        </p>
+      )}
+      {open && !all && shown.length < messages.length && (
         <button type="button" className="more" onClick={() => showAll(true)}>
           Ver los {messages.length} mensajes
         </button>
       )}
-      <div className="bubbles">
-        {shown.map(({ m, i }) => {
-          const theirs = m.who === client;
-          const kind = sense(m.text, !theirs);
-          const mark =
-            i === pick.arrival && !pending
-              ? arrivalName
-              : i === pick.reply
-                ? replyName
-                : "";
-          const before = messages[i - 1];
-          return (
-            <div key={i} className={theirs ? "theirs" : "ours"}>
-              {m.day && m.day !== before?.day && (
-                <p className="day">{m.day.split("-").reverse().join("/")}</p>
-              )}
-              <button
-                type="button"
-                aria-pressed={!!mark}
-                onClick={() => tap(i, theirs)}
-              >
-                {mark && <b>{mark}</b>}
-                <span>{m.text || "Mensaje sin texto"}</span>
-                <small>
-                  {m.time ||
-                    (m.maybe?.length ? m.maybe.join(" o ") : "sin hora")}
-                  {!mark &&
-                    ["saludo", "automático", "aviso", "adjunto"].includes(
-                      kind,
-                    ) &&
-                    " · " + kind}
-                </small>
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      {!pending && pick.reply < 0 && !target && (
-        <p className="help">Queda pendiente: no hay una respuesta concreta.</p>
+      {open && (
+        <div className="bubbles">
+          {shown.map(({ m, i }) => {
+            const mine = m.who === ours;
+            const said = mine
+              ? verdict(messages, i, (o) => o.who === theirs)
+              : undefined;
+            const mark = !known
+              ? ""
+              : i === pick.arrival && !pending
+                ? arrivalName
+                : i === pick.reply
+                  ? replyName
+                  : "";
+            const why = said && !said.value ? plainly[said.act] : undefined;
+            return (
+              <div key={i} className={mine ? "ours" : "theirs"}>
+                {m.gap && <p className="day">Acá puede faltar un mensaje</p>}
+                {m.day && m.day !== messages[i - 1]?.day && (
+                  <p className="day">{m.day.split("-").reverse().join("/")}</p>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={!!mark}
+                  onClick={() => tap(i)}
+                >
+                  {mark && <b>{mark}</b>}
+                  <span>{m.text || "Mensaje sin texto"}</span>
+                  <small>
+                    {timeText(m)}
+                    {!mark && why && " · " + why}
+                  </small>
+                </button>
+                {known && last === i && (
+                  <button
+                    type="button"
+                    className="more"
+                    onClick={() => swap(i)}
+                  >
+                    {mine
+                      ? "Lo escribió el interesado"
+                      : "Lo escribimos nosotros"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
       <button type="button" className="more" onClick={discard}>
-        Descartar y empezar de nuevo
+        Traer otra conversación
       </button>
     </div>
   );

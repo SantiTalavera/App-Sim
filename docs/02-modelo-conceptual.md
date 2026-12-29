@@ -25,6 +25,10 @@ Terminar una consulta exige una acción explícita. El paso de los días no la c
 
 **Cuestión abierta.** Falta acordar con la organización cuándo una búsqueda que se retoma semanas después sigue siendo el mismo episodio. Mientras tanto decide quien atiende, y la duda se puede marcar.
 
+**Cuestión abierta.** Falta acordar si «lo consulto con el propietario y te aviso» ya es una gestión concreta (H2) o todavía es una promesa. Lo mismo ocurre con una llamada perdida nuestra o un audio que no se puede leer. La aplicación no lo decide: muestra el mensaje y pregunta a quien registra. Conviene fijar un criterio común antes del piloto para que todos contesten igual.
+
+**Cuestión abierta.** Falta acordar si el reclamo de un inquilino actual, un pago o el mensaje de un proveedor cuentan como consulta. También ocupan a las mismas personas. La aplicación pregunta antes de cargarlos.
+
 ## Representación mediante eventos discretos
 
 | Componente | Interpretación para el estudio |
@@ -51,6 +55,8 @@ Para el episodio *i*, la demora es **Tᵢ = t(H2ᵢ) − t(arriboᵢ)**, en minu
 | 11:00 | Se registra lo ocurrido | La carga tardía conserva los tiempos anteriores. |
 
 La demora hasta H2 puede incluir recepción, derivación y elaboración de la respuesta. Identificarla con la espera en cola Wq exigiría demostrar que H2 marca el comienzo del servicio. Tampoco informa por sí sola la duración total de atención.
+
+**Qué no alcanza a medir.** Los registros no informan cuánto trabajo exige una respuesta, qué otras tareas compiten ni cuántas personas están disponibles. Con estos datos no se puede calcular la utilización ni la capacidad de atención. La demora sirve para validar un modelo, y esas entradas requieren otra observación.
 
 Quedan por justificar las entradas adicionales que requiera el modelo, por ejemplo la disponibilidad de recursos o el tiempo de preparación. Exponencialidad, arribos de Poisson, régimen estacionario y una estructura M/M/1 requerirían evidencia propia.
 

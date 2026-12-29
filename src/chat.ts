@@ -2,6 +2,7 @@
 // Los mensajes viven solo en memoria: de acá sale un borrador, nunca el texto.
 import {
   blank,
+  earlierThan,
   emptyTime,
   ownWhatsApp,
   today,
@@ -15,22 +16,36 @@ import { readSearch } from "./interpret";
 import {
   actions,
   dayOf,
+  doubts,
   local,
   minute,
   steps,
   timeline,
   type Case,
 } from "./model";
+import {
+  announces,
+  author,
+  clean,
+  request,
+  resolves,
+  type Verdict,
+} from "./speech";
 import { plain } from "./spoken";
 
 export type Message = {
-  /** AAAA-MM-DD, un día relativo a la captura («ayer», «lunes») o vacío. */
+  /** AAAA-MM-DD, un día relativo a la captura («ayer», «lunes»), «?» si había
+      una fecha que no se pudo leer, o vacío. */
   day: string;
   time: string;
   who: string;
   text: string;
   /** Lecturas posibles cuando la hora no se vio bien. */
   maybe?: string[];
+  /** No se pudo ver con seguridad quién lo escribió. */
+  unsure?: boolean;
+  /** Antes de este puede faltar uno que la captura no dejó leer. */
+  gap?: boolean;
 };
 export type Chat = { messages: Message[]; how: How };
 
@@ -122,7 +137,7 @@ export function dated(messages: Message[], base: string): Message[] {
   const named = messages.some((m) => m.day);
   return messages.map((m) => {
     if (/^\d/.test(m.day)) return m;
-    if (!base) return { ...m, day: "" };
+    if (!base || m.day === "?") return { ...m, day: "" };
     if (!m.day) return { ...m, day: named ? "" : base };
     const n =
       m.day === "hoy"
@@ -137,55 +152,77 @@ export function dated(messages: Message[], base: string): Message[] {
   });
 }
 
-export type Sense =
-  "pedido" | "saludo" | "automático" | "aviso" | "adjunto" | "respuesta";
-const automatic =
-  /gracias por (?:comunicarte|comunicarse|contactar|contactarte|escribir|tu mensaje|su mensaje|tu consulta)|\ben breve\b|a la brevedad|horarios? de atencion|fuera de(?:l)? horario|mensaje automatico|(?:te|le) (?:responderemos|contactaremos|atenderemos)|asistente virtual/;
-const attached =
-  /^(?:<?(?:multimedia|media|audio|imagen|video|sticker|documento|foto) omitid[oa]>?|<.*omitted>|se elimino este mensaje|eliminaste este mensaje|llamada (?:de voz )?perdida)/;
-const handoff =
-  /\b(?:te|le|lo|la) (?:paso con|derivo|va a (?:contactar|escribir|llamar|responder)|contacta|escribe)\b|\bpaso tu (?:contacto|consulta|numero)\b|\b(?:ya|ahora|enseguida) (?:te|le) (?:respondo|contesto|confirmo|averiguo|paso)\b|\b(?:dejame|deja que) (?:ver|consult|averigu|pregunt)|\b(?:lo|te|le) (?:consulto|averiguo)\b|\b(?:aguardame|esperame|un momento|un minuto)\b/;
-const small =
-  /\b(?:hola|holis|buen(?:as|os|a)?|dias?|tardes?|noches?|que tal|como (?:estas?|va|andas|estan|le va|te va)|todo bien|gracias|muchas|ok|oka|dale|listo|perfecto|genial|un gusto|encantad[oa]|bienvenid[oa]|soy \w+|me llamo \w+|mi nombre es \w+|saludos|de keymex|de la inmobiliaria)\b/g;
-const facts =
-  /\$|\busd\b|\bu\$s\b|\d{3,}|\brequisitos\b|\bexpensas\b|\bgarantia\b|\bambientes?\b|\bm2\b|\bmetros\b|\bdisponible\b|\breservad[oa]\b|\balquilad[oa]\b|\bvendid[oa]\b|\bqueda (?:en|sobre|a)\b|\bacepta\b|\bprecio\b|\bvalor\b|https?:|\b(?:te|le) (?:mando|envio|paso|adjunto|comparto)\b|^si\b|^no\b/;
-const deal =
-  /\b(?:coordin|agend|reserv)(?:amos|e|o|ado|ada)\b|\b(?:te|los|las|la|lo) espero\b|\bte esperamos\b|\bnos vemos\b|\bvisita (?:confirmada|agendada|coordinada)\b/;
-
-/** Qué parece cada mensaje. Es una sugerencia visible, no una clasificación final. */
-export function sense(text: string, ours: boolean): Sense {
-  const t = plain(text).replace(/\s+/g, " ").trim();
-  if (!t || attached.test(t)) return "adjunto";
-  if (ours && automatic.test(t)) return "automático";
-  const rest = t
-    .replace(small, " ")
-    .split(/[^a-z0-9$]+/)
-    .filter((w) => w.length > 1);
-  const informs = facts.test(t.replace(small, " ").trim());
-  if (rest.length <= 2 && !informs && !deal.test(t)) return "saludo";
-  if (ours && handoff.test(t) && !/\$|\d{3,}/.test(t)) return "aviso";
-  return ours ? "respuesta" : "pedido";
-}
-/** Acción solo si es clara. Si hay más de una lectura queda para elegir. */
-export function actionOf(text: string) {
-  const parts = plain(text).match(/[^?.!]+[?.!]*/g) ?? [];
-  const asks = parts.filter((p) => p.includes("?"));
-  const says = parts.filter((p) => !p.includes("?"));
-  if (says.some((p) => deal.test(p))) return actions[2];
-  if (says.some((p) => facts.test(p.replace(small, " ").trim())))
-    return actions[0];
-  // Proponer una visita puede ser gestión o pregunta.
-  if (asks.some((p) => /visita|coordin|conocerl[oa]|verl[oa]/.test(p)))
-    return "";
-  return asks.some((p) => sense(p, true) === "respuesta") ? actions[1] : "";
-}
-
 const stamp = (m: Message) => m.day + "T" + m.time;
-export type Pick = { arrival: number; reply: number; notes: string[] };
+export type Pick = {
+  arrival: number;
+  reply: number;
+  /** Mensaje anterior que quizás ya era la respuesta: se pregunta. */
+  maybe?: number;
+  /** No hay certeza de que sea el primer pedido. */
+  start?: boolean;
+  /** No se entiende si pide algo sobre un inmueble. */
+  weak?: boolean;
+  /** Desde qué mensajes parece empezar otro pedido. */
+  others?: number[];
+  /** La persona avisó que hay pedidos anteriores a lo que se ve. */
+  earlier?: boolean;
+  /** Nadie confirmó que no hubo respuesta: solo que no se ve. */
+  unseen?: boolean;
+  /** Pregunta sin contestar: no se completa la ficha. */
+  ask?: string;
+  notes: string[];
+};
+type Theirs = (m: Message) => boolean;
+const by = (client: string | Theirs): Theirs =>
+  typeof client === "string" ? (m) => m.who === client : client;
 
-/** Propone llegada y primera respuesta desde `from`. */
-export function propose(messages: Message[], client: string): Pick {
+/** Lo que el interesado dijo desde nuestro último mensaje con contenido. */
+export function open(messages: Message[], i: number, theirs: Theirs) {
+  const said: string[] = [];
+  for (let n = i - 1; n >= 0; n--)
+    if (theirs(messages[n])) said.unshift(messages[n].text);
+    else if (resolves(messages[n].text, "").value === "sí") break;
+  return said.join(". ");
+}
+export const verdict = (
+  messages: Message[],
+  i: number,
+  theirs: Theirs,
+): Verdict => resolves(messages[i].text, open(messages, i, theirs));
+
+const at = (m: Message) =>
+  m.day && m.time ? Date.parse(stamp(m) + "Z") : Number.NaN;
+/** Primera respuesta con evidencia, y si antes hubo un mensaje que no se entiende. */
+export function firstReply(
+  messages: Message[],
+  client: string | Theirs,
+  from: number,
+  skip: number[] = [],
+): { reply: number; maybe?: number } {
+  const theirs = by(client);
+  let maybe: number | undefined;
+  for (let i = from + 1; i < messages.length; i++) {
+    if (theirs(messages[i]) || skip.includes(i)) continue;
+    const { value } = verdict(messages, i, theirs);
+    if (value === "duda") maybe ??= i;
+    if (value !== "sí") continue;
+    // Dos minutos de diferencia no justifican una pregunta.
+    const near =
+      maybe !== undefined &&
+      at(messages[i]) - at(messages[maybe]) <= 2 * minute;
+    return { reply: i, ...(maybe === undefined || near ? {} : { maybe }) };
+  }
+  return { reply: -1, ...(maybe === undefined ? {} : { maybe }) };
+}
+
+/** Propone llegada y primera respuesta. */
+export function propose(
+  messages: Message[],
+  client: string | Theirs,
+  skip: number[] = [],
+): Pick {
   const notes: string[] = [];
+  const mine = by(client);
   let start = 0;
   for (let i = 1; i < messages.length; i++) {
     const [a, b] = [messages[i - 1], messages[i]];
@@ -202,57 +239,176 @@ export function propose(messages: Message[], client: string): Pick {
         messages[start].day.split("-").reverse().join("/") +
         ".",
     );
-  const theirs = (i: number) => messages[i].who === client;
   const range = messages.map((_, i) => i).filter((i) => i >= start);
-  const arrival =
-    range.find(
-      (i) => theirs(i) && sense(messages[i].text, false) === "pedido",
-    ) ??
-    range.find(theirs) ??
-    -1;
+  const asks = (i: number) =>
+    mine(messages[i]) ? request(messages[i].text) : "";
+  const strong = range.find((i) => asks(i) === "fuerte");
+  const weak = range.find((i) => asks(i) === "dudoso");
+  const arrival = strong ?? weak ?? -1;
   if (arrival < 0) return { arrival, reply: -1, notes };
-  if (range.some((i) => i < arrival && theirs(i)))
-    notes.push("El primer mensaje no contenía un pedido.");
-  if (!theirs(range[0]))
-    notes.push(
-      "El primer mensaje visible es de la inmobiliaria. Verificá si el pedido llegó antes o por otro lado.",
+  // Lo primero que se ve ya es una continuación: el pedido puede ser anterior.
+  const first = messages[range[0]];
+  const cut =
+    !mine(first) ||
+    /^(?:si|no|dale|ok|perfecto|gracias|y|tambien|ahi)\b/.test(
+      clean(first.text),
     );
-  const reply = firstReply(messages, client, arrival);
-  const skipped = range.filter(
-    (i) => i > arrival && !theirs(i) && (reply < 0 || i < reply),
-  ).length;
-  if (skipped)
-    notes.push(
-      "Salteé " +
-        (skipped === 1 ? "un mensaje" : skipped + " mensajes") +
-        " sin respuesta concreta: saludo, aviso, automático o adjunto.",
-    );
-  return { arrival, reply, notes };
+  return {
+    arrival,
+    ...firstReply(messages, mine, arrival, skip),
+    ...(strong === undefined ? { weak: true } : cut ? { start: true } : {}),
+    notes,
+  };
 }
 
-/** Primer mensaje nuestro que empieza a resolver, después de `from`. */
-export const firstReply = (messages: Message[], client: string, from: number) =>
-  messages.findIndex(
-    (m, i) =>
-      i > from && m.who !== client && sense(m.text, true) === "respuesta",
-  );
+/** Una vez resuelto quién es quién, solo quedan dos partes. */
+export const theirs = "interesado";
+export const ours = "inmobiliaria";
+
+/** Quiénes consultan, por lo que escribe cada uno. */
+function askers(messages: Message[], people: string[]) {
+  const score = (who: string) =>
+    messages
+      .filter((m) => m.who === who)
+      .reduce(
+        (n, m) =>
+          n + { interesado: 1, inmobiliaria: -1, "": 0 }[author(m.text)],
+        0,
+      );
+  const all = people
+    .map((who) => ({ who, n: score(who) }))
+    .sort((a, b) => b.n - a.n);
+  if (all.length < 2) return people;
+  // Una pareja que busca junta son dos interesados.
+  if (all.length > 2) return all.filter((p) => p.n > 0).map((p) => p.who);
+  return all[0].n > all[1].n ? [all[0].who] : [];
+}
+const sidesOf = ["izquierda", "derecha", ""];
+const onScreen = (people: string[]) => people.every((p) => sidesOf.includes(p));
+const house =
+  /\b(?:keymex|inmobiliaria|propiedades|bienes raices|negocios inmobiliarios|asesor(?:a|es)?)\b|^(?:tu|vos|yo|you)$/;
+/** Quiénes son de la inmobiliaria por su nombre. Si no alcanza, nadie. */
+function named(people: string[], own = "") {
+  const mine = people.filter((p) => p === own || house.test(plain(p)));
+  return mine.length < people.length ? mine : [];
+}
+/** Quién consulta y si hace falta que la persona lo confirme. */
+export function whoIsWho(
+  messages: Message[],
+  own = "",
+): { clients: string[]; sure: boolean } {
+  const people = [...new Set(messages.map((m) => m.who))];
+  const content = askers(messages, people);
+  if (people.length === 1 && !onScreen(people)) {
+    // Escribió uno solo: un pedido sin responder o una respuesta suelta.
+    const [who] = people;
+    if (who === own || house.test(plain(who)))
+      return { clients: [], sure: true };
+    const asked = messages.some((m) => request(m.text) === "fuerte");
+    const said = messages.some((m) => author(m.text) === ours);
+    return { clients: said && !asked ? [] : [who], sure: asked !== said };
+  }
+  if (!onScreen(people)) {
+    const mine = named(people, own);
+    if (mine.length) {
+      const rest = people.filter((p) => !mine.includes(p));
+      const asking = rest.filter((p) => content.includes(p));
+      return { clients: asking.length ? asking : rest, sure: true };
+    }
+    // Sin un nombre conocido, uno tiene que pedir y el otro no.
+    const first = messages.find((m) => request(m.text) === "fuerte")?.who;
+    const says = (who: string, what: string) =>
+      messages.some((m) => m.who === who && author(m.text) === what);
+    const clear =
+      content.length > 0 &&
+      content.every((p) => says(p, theirs)) &&
+      (people.length > 2 || content[0] === first);
+    return {
+      clients: clear || !first ? content : [first],
+      sure: clear,
+    };
+  }
+  // En una captura, lo recibido va a la izquierda.
+  const authors = messages.map((m) => author(m.text));
+  const both = authors.includes(theirs) && authors.includes(ours);
+  const against = people.length > 1 && !content.includes("izquierda");
+  return {
+    clients: ["izquierda"],
+    sure:
+      !messages.some((m) => m.unsure || !m.who) &&
+      // Todo de un lado, pero parecen hablar dos: el dibujo no alcanza.
+      !(both && people.length === 1) &&
+      !(both && against),
+  };
+}
+/** Varios chats pegados juntos: uno por interesado, si no se entremezclan. */
+export function conversations(messages: Message[], own = "") {
+  const people = [...new Set(messages.map((m) => m.who))];
+  const span = (who: string) => {
+    const at = messages.flatMap((m, i) => (m.who === who ? [i] : []));
+    return [at[0], at[at.length - 1]];
+  };
+  const apart = (list: string[]) =>
+    list.every((p, i) => !i || span(p)[0] > span(list[i - 1])[1]);
+  const mine = named(people, own);
+  if (!mine.length)
+    mine.push(
+      ...people
+        .filter((p) => apart(people.filter((o) => o !== p)))
+        .filter((_, i, all) => all.length === 1 && i === 0),
+    );
+  const clients = people.filter((p) => !mine.includes(p));
+  if (onScreen(people) || !mine.length || clients.length < 2 || !apart(clients))
+    return [];
+  const starts = clients.map((p, n) => {
+    if (!n) return 0;
+    // Si la hora retrocede entre uno y otro, ahí empieza el chat siguiente.
+    const [from, to] = [span(clients[n - 1])[1], span(p)[0]];
+    for (let i = from + 1; i < to; i++)
+      if (at(messages[i]) < at(messages[i - 1])) return i;
+    return to;
+  });
+  return starts.map((from, n) => ({
+    messages: assign(messages.slice(from, starts[n + 1]), [clients[n]]),
+  }));
+}
+/** Deja a cada mensaje de un lado u otro. `flip` son las correcciones. */
+export const assign = (
+  messages: Message[],
+  clients: string[],
+  flip: number[] = [],
+): Message[] =>
+  messages.map((m, i) => {
+    const mine = m.who ? clients.includes(m.who) : author(m.text) !== ours;
+    return { ...m, who: mine !== flip.includes(i) ? theirs : ours };
+  });
+
 /** Sobre una ficha existente solo cuenta lo que todavía no estaba. */
 export function proposeNext(
   messages: Message[],
-  client: string,
+  client: string | Theirs,
   c: Case,
+  skip: number[] = [],
 ): Pick {
   const from = after(messages, c);
+  const mine = by(client);
   return {
-    arrival: messages.findIndex((m, i) => i >= from && m.who === client),
-    reply: firstReply(messages, client, from - 1),
+    arrival: messages.findIndex((m, i) => i >= from && mine(m)),
+    ...firstReply(messages, mine, from - 1, skip),
     notes: [],
   };
 }
-export const toAnswer = ({ messages, how }: Chat, reply: number): Draft => ({
+const actionAt = (messages: Message[], i: number, client: string) =>
+  verdict(messages, i, by(client)).action;
+
+export const toAnswer = (
+  { messages, how }: Chat,
+  reply: number,
+  client = theirs,
+): Draft => ({
   ...blank(),
   reply: "si",
-  action: actionOf(messages[reply].text),
+  action: actionAt(messages, reply, client),
   end: timeOf(messages[reply]),
   how,
   notes: [],
@@ -272,9 +428,19 @@ function timeOf(m: Message): TimeDraft {
       };
 }
 
+/** Seña del inmueble que ya está en el pedido. Una casa a tasar es del interesado. */
+const markOf = (said: string) => {
+  const found =
+    said.match(
+      /\b(?:aviso|codigo|publicacion|ref) (?:nro |numero )?\d+\b/,
+    )?.[0] ??
+    (readSearch(said).op === "Tasación" ? "" : (said.match(street)?.[0] ?? ""));
+  return found && found[0].toUpperCase() + found.slice(1);
+};
+
 export function toDraft(
   { messages, how }: Chat,
-  { arrival, reply, notes }: Pick,
+  { arrival, reply, notes, earlier, unseen: hidden }: Pick,
   role: string,
 ): Draft {
   const client = messages[arrival].who;
@@ -286,15 +452,19 @@ export function toDraft(
   const portal = /\bzona ?prop\b|\bargen ?prop\b|\bmercado ?libre\b/.test(said);
   return {
     ...blank(ownWhatsApp(role)),
-    start: timeOf(messages[arrival]),
-    reply: reply < 0 ? "no" : "si",
-    action: reply < 0 ? "" : actionOf(messages[reply].text),
+    start: earlier
+      ? {
+          ...emptyTime(messages[arrival].day),
+          hint: { said: earlierThan, options: [], about: false },
+        }
+      : timeOf(messages[arrival]),
+    doubt: earlier ? doubts[1] : "",
+    // Que no se vea una respuesta no prueba que no existió.
+    reply: reply >= 0 ? "si" : hidden ? "" : "no",
+    action: reply < 0 ? "" : actionAt(messages, reply, client),
     end: reply < 0 ? emptyTime() : timeOf(messages[reply]),
     ...readSearch(said),
-    ref:
-      said.match(
-        /\b(?:aviso|codigo|publicacion|ref) (?:nro |numero )?\d+\b/,
-      )?.[0] ?? "",
+    ref: markOf(said),
     how,
     notes: [
       ...notes,
@@ -306,10 +476,145 @@ export function toDraft(
   };
 }
 
+const street =
+  /(?<!\blas? )\b(?:calle|diagonal|diag|avenida|av) \d{1,3}(?: (?:y|e|entre) \d{1,3}(?: y \d{1,3})?)?\b|(?<!\blas? |\d)\b\d{1,3} (?:y|e) \d{1,3}\b(?! ?(?:hs|hora|minutos|anos))/;
+const about = (text: string) => {
+  const t = plain(text);
+  return { ...readSearch(t), street: t.match(street)?.[0] ?? "" };
+};
+/** Dónde parece empezar otro pedido. Que lo sea lo decide una persona. */
+export function others(messages: Message[], first: Pick): number[] {
+  const found: number[] = [];
+  let { arrival, reply } = first;
+  while (arrival >= 0 && reply >= 0) {
+    const mine = (i: number) => messages[i].who === theirs;
+    const before = about(
+      messages
+        .slice(arrival, reply)
+        .filter((m) => m.who === theirs)
+        .map((m) => m.text)
+        .join(" . "),
+    );
+    let told = false;
+    const next = messages.findIndex((m, i) => {
+      if (i <= reply || !mine(i)) return false;
+      told ||= announces(m.text);
+      if (request(m.text) !== "fuerte") return false;
+      const now = about(m.text);
+      return (
+        told ||
+        (["op", "type", "zone", "street"] as const).some(
+          (k) =>
+            now[k] &&
+            before[k] &&
+            now[k] !== "Sin determinar" &&
+            before[k] !== "Sin determinar" &&
+            now[k] !== before[k],
+        )
+      );
+    });
+    if (next < 0) break;
+    found.push(next);
+    arrival = next;
+    reply = firstReply(messages, theirs, next).reply;
+  }
+  return found;
+}
+/** Un borrador por pedido, para revisar juntos. */
+export function toDrafts(chat: Chat, starts: number[], role: string): Draft[] {
+  const from = [0, ...starts];
+  return from.flatMap((start, n) => {
+    const messages = chat.messages.slice(start, from[n + 1]);
+    const pick = propose(messages, theirs);
+    if (pick.arrival < 0) return [];
+    // Con una duda sin resolver, no se afirma ni que respondieron ni que no.
+    const open =
+      pick.maybe !== undefined || (chat.how === "captura" && pick.reply < 0);
+    const d = toDraft(
+      { ...chat, messages },
+      open ? { ...pick, reply: -1, unseen: true } : pick,
+      role,
+    );
+    return [
+      {
+        ...d,
+        doubt: pick.weak || pick.start ? doubts[1] : d.doubt,
+        said: [pick.arrival, open ? -1 : pick.reply]
+          .filter((i) => i >= 0)
+          .map((i) => messages[i].text.slice(0, 90)),
+      },
+    ];
+  });
+}
+/** Una ficha cuya llegada coincide con un mensaje del interesado. */
+export function relate(messages: Message[], pick: Pick, cases: Case[]) {
+  const same = (c: Case, m?: Message) =>
+    !!m &&
+    m.who === theirs &&
+    !c.same &&
+    c.events[0].at !== null &&
+    stamp(m) === local(c.events[0].at);
+  return (
+    cases.find((c) => same(c, messages[pick.arrival])) ??
+    cases.find((c) => messages.some((m) => same(c, m)))
+  );
+}
+/** Por qué una conversación no parece de esta ficha. Nunca decide sola. */
+export function clash(messages: Message[], c: Case): string | undefined {
+  const known = messages.filter((m) => m.day && m.time);
+  if (!known.length) return;
+  const first = c.events[0];
+  const last = known[known.length - 1];
+  const came = first.at === null ? dayOf(first) + "T00:00" : local(first.at);
+  if (stamp(last) < came)
+    return "Todos los mensajes son anteriores a la llegada de " + c.id + ".";
+  const near = known.some(
+    (m) =>
+      first.at !== null &&
+      m.who === theirs &&
+      Math.abs(
+        at(m) - at({ ...m, day: came.slice(0, 10), time: came.slice(11) }),
+      ) <=
+        2 * minute,
+  );
+  if (near) return;
+  // Por teléfono o portal, el primer pedido no está en este chat.
+  if (
+    first.at !== null &&
+    first.detail.includes("WhatsApp") &&
+    stamp(known[0]) < came
+  )
+    return "En este chat nadie escribió a la hora en que llegó " + c.id + ".";
+  const now = about(
+    messages
+      .filter((m) => m.who === theirs)
+      .map((m) => m.text)
+      .join(" . "),
+  );
+  const unlike = (["op", "type", "zone"] as const).find(
+    (k) =>
+      ![now[k], c[k]].includes("Sin determinar") &&
+      ![now[k], c[k]].includes("Varias") &&
+      now[k] !== c[k],
+  );
+  if (unlike)
+    return (
+      "El chat habla de «" +
+      now[unlike] +
+      "» y " +
+      c.id +
+      " es «" +
+      c[unlike] +
+      "»."
+    );
+}
+
 /** Primer mensaje posterior al último hecho de la ficha. */
 export function after(messages: Message[], c: Case) {
   const last = timeline(c)
-    .filter((e) => !e.void && e.kind !== "Revisión" && e.kind !== "Corrección")
+    .filter(
+      (e) => !e.void && !["Revisión", "Corrección", "Control"].includes(e.kind),
+    )
     .at(-1)!;
   const limit = last.at === null ? dayOf(last) + "T99" : local(last.at);
   const i = messages.findIndex((m) => m.day && m.time && stamp(m) > limit);
@@ -318,6 +623,7 @@ export function after(messages: Message[], c: Case) {
 export function toFollow(
   { messages, how }: Chat,
   { arrival, reply, notes }: Pick,
+  client = theirs,
 ): FollowDraft {
   const items = [];
   if (arrival >= 0)
@@ -329,7 +635,9 @@ export function toFollow(
   if (reply >= 0)
     items.push({
       ...newItem(
-        actionOf(messages[reply].text) === actions[2] ? steps.visit : steps.did,
+        actionAt(messages, reply, client) === actions[2]
+          ? steps.visit
+          : steps.did,
       ),
       time: timeOf(messages[reply]),
       at: reply,

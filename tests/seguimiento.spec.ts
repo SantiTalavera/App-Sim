@@ -98,7 +98,7 @@ test("caso 2: derivaciones antes y después de H2, y quien derivó la reencuentr
     await save(page);
   };
   await add(page, "0900");
-  await page.getByRole("button", { name: "Registrar atención" }).click();
+  await page.getByRole("button", { name: "Ya respondí", exact: true }).click();
   await choose(page, "action", "Saludo o aviso");
   await page.locator("[name=end]").fill("0905");
   await save(page);
@@ -113,7 +113,7 @@ test("caso 2: derivaciones antes y después de H2, y quien derivó la reencuentr
   await save(page);
   await profile("Asesor R07");
   await page.locator(".openRecord", { hasText: "AS-053" }).click();
-  await page.getByRole("button", { name: "Registrar atención" }).click();
+  await page.getByRole("button", { name: "Ya respondí", exact: true }).click();
   await choose(page, "action", "Aclaración necesaria");
   await page.locator("[name=end]").fill("0935");
   await save(page);
@@ -212,7 +212,9 @@ test("caso 5: otro canal continúa la misma ficha, o se une si ya se duplicó", 
   await expect(page.locator("article")).toContainText("Unida a AS-053");
   expect((await one(page, "AS-054")).same).toBe("AS-053");
   await page.getByRole("button", { name: "No era la misma" }).click();
-  await expect(page.locator(".status")).toContainText("En espera");
+  await expect(page.locator(".status")).toContainText(
+    "Sin respuesta registrada",
+  );
 });
 
 test("casos 6, 10 y 12: corregir recalcula y conserva el valor anterior", async ({
@@ -235,12 +237,14 @@ test("casos 6, 10 y 12: corregir recalcula y conserva el valor anterior", async 
   await choose(page, "value", "Saludo o aviso");
   await save(page);
   await expect(page.locator(".toast")).toContainText("por responder");
-  await expect(page.locator(".status")).toContainText("En espera");
+  await expect(page.locator(".status")).toContainText(
+    "Sin respuesta registrada",
+  );
   let c = await one(page);
   expect([count(c, "Arribo"), count(c, "Acuse"), count(c, "H2")]).toEqual([
     1, 1, 0,
   ]);
-  await page.getByRole("button", { name: "Registrar atención" }).click();
+  await page.getByRole("button", { name: "Ya respondí", exact: true }).click();
   await choose(page, "action", "Gestión concreta");
   await page.locator("[name=end]").fill("1100");
   await save(page);
@@ -307,7 +311,7 @@ test("caso 9: una novedad ambigua pide elegir y no cambia nada antes", async ({
   // En una pendiente, la misma frase propone la primera atención.
   await box(page).fill("Ya respondí a la consulta 52 a las 16:55");
   await page.locator(".openRecord").click();
-  await expect(page.locator("#heading")).toHaveText("Registrar atención");
+  await expect(page.locator("#heading")).toHaveText("Primera respuesta");
   await expect(page.locator("[name=end]")).toHaveValue("16:55");
 });
 

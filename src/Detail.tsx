@@ -7,13 +7,13 @@ import {
   Flag,
   Pencil,
   RotateCcw,
+  Send,
 } from "lucide-react";
 import { greeting, today, yesterday } from "./draft";
 import {
   answer,
   dayOf,
   duration,
-  elapsed,
   eventName,
   label,
   local,
@@ -34,6 +34,8 @@ type Props = {
   role: string;
   now: number;
   joined: Case[];
+  /** Aviso para quien la recibe en otro teléfono. */
+  hand: () => void;
   back: () => void;
   open: (id: string) => void;
   act: (
@@ -62,6 +64,7 @@ export function Detail({
   role,
   now,
   joined,
+  hand,
   back,
   open,
   act,
@@ -118,8 +121,8 @@ export function Detail({
             : state === "terminada"
               ? "Sin primera atención"
               : first.at === null
-                ? "En espera · Sin hora de arribo"
-                : "En espera · " + elapsed(now - first.at)}
+                ? "Sin respuesta · Sin hora de arribo"
+                : "Sin respuesta registrada"}
         </div>
         {(h2 || state === "terminada" || state === "unida") && (
           <div className={"state " + state}>
@@ -155,9 +158,15 @@ export function Detail({
               )}
             </>
           ) : !mine ? (
-            <button className="primary" onClick={() => act("follow")}>
-              Volvió a escribir
-            </button>
+            <>
+              <button className="primary" onClick={() => act("follow")}>
+                Volvió a escribir
+              </button>
+              <button className="outline" onClick={hand}>
+                <Send />
+                Avisarle
+              </button>
+            </>
           ) : state === "terminada" ? (
             <button className="outline" onClick={() => act("follow")}>
               <RotateCcw />
@@ -170,7 +179,7 @@ export function Detail({
                 onClick={() => act(h2 ? "follow" : "answer")}
               >
                 <CheckCheck />
-                {h2 ? "Sumar novedad" : "Registrar atención"}
+                {h2 ? "Sumar novedad" : "Ya respondí"}
               </button>
               <button className="outline" onClick={() => act("pass")}>
                 <ArrowRightLeft />

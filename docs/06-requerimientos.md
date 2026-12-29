@@ -14,13 +14,13 @@ La unidad de trabajo es una consulta que puede pasar por varias manos. La prueba
 | RF02 | Pasar la misma ficha a otro responsable. El aviso opcional deja la espera abierta. | Local. Admite varios pases, también después de H2. Quien recibió o derivó puede encontrar la ficha y avisar que el interesado volvió a escribir. |
 | RF03 | Registrar la primera acción efectiva, el canal y su hora. Mostrar la demora en el historial. | Local. Se admiten tres acciones. Se presenta la demora o se indica qué falta. El responsable actual debe revisar cualquier atención anterior al pase. |
 | RF04 | Identificar dudas, conservar la ficha y resolverlas con trazabilidad. | Local. La duda no cambia la bandeja. Se corrigen hora, canal, clasificación y datos conservando valor anterior, autor, momento y motivo. El destino de un pase no se corrige: se deriva de nuevo o se marca una duda. |
-| RF05 | Distinguir cero pedidos, cobertura parcial y falta de verificación. | Parcial. El cierre resume el día del perfil sin tramos por canal. |
-| RF06 | Resolver duplicados, horas inciertas, pérdida de seguimiento y censura al corte. | Parcial. Se avisa si otra ficha propia tiene el mismo canal y una hora casi igual. Arribo y H2 admiten fecha sin hora y motivo. Una ficha duplicada se une a la principal y se puede separar. La censura al corte sigue pendiente. |
+| RF05 | Distinguir cero pedidos, cobertura parcial y falta de verificación. | Parcial. El cierre pide contar antes de mostrar lo cargado, admite los siete días anteriores y registra controles de lo pendiente. Faltan tramos por canal. |
+| RF06 | Resolver duplicados, horas inciertas, pérdida de seguimiento y censura al corte. | Parcial. Se avisa si otra ficha propia tiene el mismo canal y una hora casi igual. Arribo y H2 admiten fecha sin hora y motivo. Una ficha duplicada se une a la principal y se puede separar. La cota se calcula solo desde el último control. El corte común se aplica en el análisis. |
 | RF09 | Reconocer y recuperar una consulta sin duplicarla. | Local. Seña opcional, búsqueda por código, hora, fecha o características, y sugerencias al cargar una nueva. |
 | RF10 | Registrar de forma opcional qué pasó después de H2, terminar y retomar. | Local. Sin efecto sobre arribo ni H2. También desde una frase, con elección obligatoria de la ficha. |
-| RF11 | Proponer una ficha desde un texto, un chat, una captura, un listado o una planilla. | Local. Nada se guarda sin revisión. Las capturas son experimentales. Una fila del CRM entra como señal sin marcar y con «Inicio dudoso». |
-| RF07 | Recuperar un episodio compartido desde distintas cuentas y dispositivos autorizados. | Pendiente. El selector local solo permite ensayar la navegación. |
-| RF08 | Conciliar fuentes y exportar eventos y una vista analítica con una fila por episodio elegible. | Pendiente. Faltan vinculación, consolidación y exportación. |
+| RF11 | Proponer una ficha desde un texto, un chat, una captura, un listado o una planilla. | Local. Nada se guarda sin revisión. Las capturas son experimentales. Lo que no se entiende se pregunta y no se toma como respuesta. Si el chat no corresponde a la ficha abierta, contiene otro pedido o no parece una consulta, también se pregunta. Una fila del CRM entra como señal sin marcar y con «Inicio dudoso». |
+| RF07 | Recuperar un episodio compartido desde distintas cuentas y dispositivos autorizados. | Parcial. Una ficha derivada pasa a otro teléfono con un aviso que alguien envía. No hay sincronización ni control de acceso. |
+| RF08 | Conciliar fuentes y exportar eventos y una vista analítica con una fila por episodio elegible. | Parcial. Une archivos de varios teléfonos y descarga consultas, hechos y cobertura. Falta vincular con Tokko. |
 
 ## Condiciones de calidad
 

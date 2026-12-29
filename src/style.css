@@ -574,6 +574,86 @@ form input:not([type="checkbox"], [type="radio"]) {
   background: #fff;
   font-weight: 500;
 }
+/* Desplegables nativos: el celular conserva su propia lista. */
+form select {
+  appearance: none;
+  padding-right: 29px;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23106d54' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 9px center / 16px;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+form select:hover {
+  border-color: var(--green);
+  background-color: #f6faf8;
+}
+form select:has(option[value=""]:checked) {
+  color: var(--muted);
+  font-weight: 500;
+}
+/* Con mouse, y si el navegador lo admite, la lista también sigue el diseño. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    form select {
+      display: flex;
+      align-items: center;
+    }
+    form select,
+    .profile select,
+    ::picker(select) {
+      appearance: base-select;
+    }
+    select::picker-icon {
+      display: none;
+    }
+    ::picker(select) {
+      margin: 6px 0;
+      padding: 6px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: #192f30;
+      box-shadow: 0 14px 34px #123e3929;
+      max-height: 300px;
+      font-size: 14px;
+    }
+    .profile select::picker(select) {
+      min-width: 190px;
+    }
+    select option {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 40px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-weight: 500;
+      white-space: normal;
+    }
+    select option:hover,
+    select option:focus-visible {
+      background: #edf5f1;
+      outline: none;
+    }
+    select option:checked {
+      background: #dcf1e5;
+      color: var(--green);
+      font-weight: 700;
+    }
+    select option:disabled {
+      display: none;
+    }
+    select option::checkmark {
+      order: 1;
+      content: "✓";
+    }
+  }
+}
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1304,6 +1384,41 @@ form .pickFile input:not([type="checkbox"], [type="radio"]) {
 .messages > * + * {
   margin-top: 12px;
 }
+.question {
+  background: #fff7e8;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.question p {
+  margin: 0;
+  line-height: 1.45;
+}
+.question blockquote {
+  margin: 8px 0 0;
+  padding: 8px 11px;
+  background: white;
+  border-radius: 10px;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.question small {
+  display: block;
+  color: var(--muted);
+}
+.question div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.question button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--green);
+  border-radius: 10px;
+  background: white;
+  color: var(--green);
+}
 .shotDay input {
   margin-top: 8px;
 }
@@ -1340,6 +1455,11 @@ form .pickFile input:not([type="checkbox"], [type="radio"]) {
 .bubbles button[aria-pressed="true"] {
   border-color: var(--green);
 }
+.bubbles button.more {
+  background: none;
+  margin-top: 0;
+  text-decoration: underline;
+}
 .bubbles b {
   display: block;
   color: var(--green);
@@ -1375,4 +1495,202 @@ form .pickFile input:not([type="checkbox"], [type="radio"]) {
   background: #dfe7e4;
   color: #5c7073;
   cursor: default;
+}
+
+/* Lo que se va a guardar, en una mirada. */
+.summary {
+  border: 1px solid #c4d4d0;
+  border-radius: 14px;
+  padding: 4px 16px 6px;
+}
+.summary dl {
+  margin: 0 0 12px;
+}
+.summary dl > div {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.summary dt {
+  color: var(--muted);
+  font-size: 13px;
+  padding-top: 2px;
+}
+.summary dd {
+  margin: 0;
+  min-width: 0;
+}
+.summary dd b {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.summary dd span {
+  display: block;
+  font-size: 13px;
+  color: #24584f;
+  font-weight: 650;
+}
+.summary q,
+.candidate q {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.summary q {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.candidate q {
+  margin-left: 29px;
+}
+.about {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  background: #edf5f1;
+  border-radius: 10px;
+  padding: 10px 14px;
+  color: var(--pine);
+}
+.about span {
+  font-size: 13px;
+}
+.sources {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+}
+.sources > * {
+  font-size: 13.5px;
+  padding: 11px 8px;
+}
+.stepper {
+  display: grid;
+  grid-template-columns: 52px 88px 52px;
+  gap: 8px;
+}
+form .stepper input:not([type="checkbox"], [type="radio"]) {
+  margin: 0;
+  min-height: 52px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+.stepper .outline {
+  padding: 0;
+}
+.pendingList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.pendingList li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.pendingList b,
+.pendingList small {
+  display: block;
+  line-height: 1.4;
+}
+.pendingList b {
+  color: #192f30;
+  font-size: 13.5px;
+}
+.pendingList button {
+  flex: none;
+  min-height: 52px;
+  padding: 0 4px;
+  color: var(--green);
+  font-size: 13px;
+}
+.review.quiet {
+  color: var(--muted);
+}
+form .summary select {
+  padding-inline: 10px;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.idle p {
+  text-wrap: balance;
+  max-width: 300px;
+  font-size: 13.5px;
+}
+.idle svg {
+  color: var(--green);
+}
+kbd {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid #c4d4d0;
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.totals {
+  margin: 0;
+  font-size: 13.5px;
+}
+.totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.totals dt {
+  color: var(--muted);
+}
+.totals dd {
+  margin: 0;
+  font-weight: 750;
+  text-align: right;
+}
+.team {
+  padding-bottom: 24px;
+}
+.team .save {
+  margin-top: 16px;
+}
+.team summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 700;
+  font-size: 13.5px;
+}
+.team summary::before {
+  content: "+";
+  width: 18px;
+}
+.team details[open] summary::before {
+  content: "−";
+}
+.team details > * + * {
+  margin-top: 12px;
+}
+.files {
+  display: grid;
+  gap: 8px;
+}
+form .tick input[type="radio"] {
+  accent-color: var(--green);
 }

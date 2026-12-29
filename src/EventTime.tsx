@@ -5,6 +5,7 @@ import {
   isNear,
   nowTime,
   tidy,
+  earlierThan,
   unseen,
   today,
   validTime,
@@ -149,7 +150,9 @@ export function EventTime({
                   : "¿Qué hora fue «" + hint.said + "»?"
               : hint.said === unseen
                 ? "No se ve la hora en la captura. Escribila."
-                : "No pude tomar «" + hint.said + "». Escribí la hora."}
+                : hint.said === earlierThan
+                  ? "El primer pedido es anterior a lo que trajiste. Poné cuándo fue o indicá que no lo sabés."
+                  : "No pude tomar «" + hint.said + "». Escribí la hora."}
           </p>
           {options.map((o) => (
             <span key={o}>
@@ -162,13 +165,15 @@ export function EventTime({
                   {o} exacta
                 </button>
               )}
-              <button
-                type="button"
-                className="outline"
-                onClick={() => change(approximate(draft, o))}
-              >
-                Cerca de las {o}
-              </button>
+              {hint.said !== unseen && (
+                <button
+                  type="button"
+                  className="outline"
+                  onClick={() => change(approximate(draft, o))}
+                >
+                  Cerca de las {o}
+                </button>
+              )}
             </span>
           ))}
         </div>

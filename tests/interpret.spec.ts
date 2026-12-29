@@ -1,6 +1,14 @@
 import { test, expect } from "@playwright/test";
 import { readTable, splitBatch } from "../src/batch";
-import { propose, readChat, toDraft } from "../src/chat";
+import {
+  assign,
+  propose,
+  readChat,
+  toDraft,
+  whoIsWho,
+  type Message,
+} from "../src/chat";
+import { author, request, resolves } from "../src/speech";
 import { interpret, interpretUpdate } from "../src/interpret";
 
 const real = Date.now;
@@ -197,3 +205,117 @@ for (const [name, chat, expected] of [
     ).toBe(expected);
     expect(JSON.stringify(d)).not.toContain("Ana");
   });
+
+// Conversaciones inventadas. «c» es el interesado y «k» la inmobiliaria.
+const talk = (text: string): Message[] =>
+  text.split("\n").map((l) => ({
+    who: l[0] === "c" ? "Ana" : "Keymex",
+    day: "2026-12-" + l.slice(2, 4),
+    time: l.slice(5, 10),
+    text: l.slice(11),
+  }));
+for (const [name, text, arrival, reply] of [
+  [
+    "de un día para el otro, con derivación y presentación",
+    `c 27 23:42 Hola! Perdón el horario.
+c 27 23:43 Vi una casa en venta en Gonnet y quería saber si acepta financiación.
+k 27 23:43 Gracias por comunicarte con nosotros. Nuestro horario de atención es de 9 a 17 hs.
+k 28 08:55 Hola Sofía! Buen día.
+k 28 08:56 Te voy a derivar con el asesor encargado de la propiedad.
+c 28 09:02 Perfecto, muchas gracias!
+k 28 09:15 Hola Sofía, soy Nicolás, el asesor encargado de la propiedad.
+k 28 09:17 Para poder consultarle al propietario, ¿qué porcentaje podrías entregar como anticipo?`,
+    1,
+    7,
+  ],
+  [
+    "con avisos y disculpas, sin respuesta",
+    `c 27 10:05 Buen día!
+c 27 10:06 Quería consultar por el alquiler del departamento de calle 13. Sigue disponible?
+k 27 10:30 Hola Lucas! Cómo estás?
+c 27 10:32 Bien, muchas gracias!
+k 27 10:40 Dale, en un ratito te averiguo.
+c 27 15:30 Hola, pudieron averiguar algo?
+k 27 16:10 Disculpá la demora, estamos con muchas consultas.`,
+    1,
+    -1,
+  ],
+] as const)
+  test("conversación " + name, () => {
+    const messages = talk(text);
+    const { clients, sure } = whoIsWho(messages);
+    expect([clients, sure]).toEqual([["Ana"], true]);
+    const pick = propose(assign(messages, clients), "interesado");
+    expect([pick.arrival, pick.reply, pick.maybe]).toEqual([
+      arrival,
+      reply,
+      undefined,
+    ]);
+  });
+
+// Quién consulta no puede salir solo de lo que parece informar.
+test("los horarios que ofrece el interesado no lo hacen inmobiliaria", () => {
+  const messages =
+    talk(`c 28 08:15 Buen día. Quería coordinar una visita al departamento de calle 10.
+c 28 08:16 Puedo mañana de 10:00 a 12:30 o después de las 17:00.
+k 28 08:40 Hola Marcos!
+k 28 08:43 Podemos mostrarlo mañana a las 11:30 o el miércoles a las 18:00.
+c 28 08:45 Mañana 11:30 me queda perfecto.`);
+  const { clients, sure } = whoIsWho(messages);
+  expect([clients, sure]).toEqual([["Ana"], true]);
+  const pick = propose(assign(messages, clients), "interesado");
+  expect([pick.arrival, pick.reply]).toEqual([0, 3]);
+  // Sin un nombre conocido y sin señales claras, se pregunta.
+  const vague = [
+    { day: "2026-12-28", time: "10:00", who: "Ana", text: "Hola" },
+    { day: "2026-12-28", time: "10:05", who: "Juan", text: "Todo bien?" },
+  ];
+  expect(whoIsWho(vague).sure).toBe(false);
+  expect(whoIsWho(vague, "Juan")).toEqual({ clients: ["Ana"], sure: true });
+});
+
+test("un saludo con nombre no es la primera respuesta", () => {
+  const open = "se puede alquilar con mascota??";
+  expect(resolves("Holaa mica como andas?", open).value).toBe("");
+  expect(resolves("Hola Leo, zona?", "Busco departamento").value).toBe("sí");
+});
+
+test("cada parte del mensaje se lee por separado y en contexto", () => {
+  const open = "Sigue disponible el departamento?";
+  for (const [text, asked, value] of [
+    ["Disculpá la demora, el propietario acepta financiación.", open, "sí"],
+    ["Gracias por esperar, sigue disponible.", open, "sí"],
+    ["Para cuándo lo necesitás?", open, "sí"],
+    ["Sí.", open, "sí"],
+    // El mismo «sí» no contesta una pregunta abierta.
+    ["Sí.", "Qué requisitos piden?", ""],
+    ["Perfecto.", open, ""],
+    ["Ya te averiguo.", open, ""],
+    ["Te paso con mi compañero.", open, ""],
+    ["Te paso los requisitos.", open, "sí"],
+    ["Hola! En este momento no estamos disponibles.", open, ""],
+    ["Lo consulto con el dueño y te aviso", open, "duda"],
+    ["Llamada de voz perdida", open, "duda"],
+  ])
+    expect([text, resolves(text, asked).value]).toEqual([text, value]);
+  expect(author("Quería consultar por el alquiler")).toBe("interesado");
+  expect(author("Nuestro horario de atención es de 9 a 17")).toBe(
+    "inmobiliaria",
+  );
+  expect(author("Dale")).toBe("");
+});
+
+// Si estos mensajes cuentan como consulta lo decide una persona.
+test("los reclamos de inquilinos y los trabajos de proveedores se preguntan", () => {
+  for (const text of [
+    "Hola, se rompió el termotanque del departamento que alquilo",
+    "Hola, ya terminé de pintar la oficina",
+    "Hoy pagué el alquiler, te mando el comprobante",
+  ])
+    expect(request(text), text).toBe("dudoso");
+  for (const text of [
+    "Hola, soy inquilino en calle 5 y busco otro departamento",
+    "Consulto por la casa, ¿tiene humedad?",
+  ])
+    expect(request(text), text).toBe("fuerte");
+});

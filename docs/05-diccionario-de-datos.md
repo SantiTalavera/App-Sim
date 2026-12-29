@@ -2,7 +2,7 @@
 
 # Diccionario de datos
 
-Este diccionario resume el diseño lógico de A07 y C02–C03. Sirve para interpretar la medición y diseñar la futura exportación. La última sección muestra cómo se representa hoy una parte de esos datos en [el código](../src/model.ts).
+Este diccionario resume el diseño lógico de A07 y C02–C03. Sirve para interpretar la medición y comparar la exportación local con el diseño completo. La última sección muestra cómo se representa hoy una parte de esos datos en [el código](../src/model.ts).
 
 Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. Un evento puede tener respaldo en varias fuentes. Una señal sin pedido puede conservarse sin crear un episodio. La vista de análisis tendrá una fila por episodio elegible consolidado.
 
@@ -70,14 +70,16 @@ Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. 
 
 | Prototipo | Significado y límite |
 | --- | --- |
+| `Case.uid` | Identificador aleatorio de la consulta. Se conserva al derivar y permite unir teléfonos aunque el código visible se repita. Falta en fichas anteriores, que se reconocen por código y momento de carga. |
 | `Case.id`, `owner`, `op`, `type`, `zone` | Código secuencial de demostración, perfil actual y atributos solicitados. |
 | `Case.events[]` | Secuencia de objetos `Hit`. La ficha contiene sus eventos, sin identificador independiente de evento. |
 | `Hit.kind`, `by`, `detail` | Clase, perfil y detalle. Canal, acción o destino aún comparten texto de presentación según el evento. |
 | `Hit.at`, `saved` | Milisegundos desde época Unix para hecho y carga. Si solo se conoce la fecha del arribo o de H2, `at` queda en `null` y se conservan `day` (AAAA-MM-DD) y `reason`. La marca de carga permanece independiente. |
 | `Hit.kind = "Acuse"` | Primera comunicación humana que no resuelve (H1). Surge del aviso al derivar o de elegir «Solo saludar o avisar». Mantiene abierta la espera. |
 | `Case.doubt` | Motivo de revisión. El filtro de bandeja no equivale al estado estadístico de observación. |
-| `State.days` | Cierre resumido por perfil y día. Falta desagregar por cuenta, canal y tramo. |
-| `Case.ref` | Seña opcional para reconocer la ficha, por ejemplo «2 amb. con balcón». Se rechaza lo que parece un teléfono o un mail. No detecta nombres. Excluirla de la exportación de análisis. |
+| `Hit.kind = "Control"` | Alguien comprobó a esa hora que seguía sin respuesta (`ultimo_control`). No detiene la espera. |
+| `State.days` | Cierre por perfil y día: `review` (todo, parte, no pudo, no atendió), `count` contado en los chats y `saved`. Los cierres anteriores se leen sin conteo. Falta desagregar por canal y tramo. |
+| `Case.ref` | Seña opcional para reconocer la ficha, por ejemplo «2 amb. con balcón». Se rechaza lo que parece un teléfono o un mail. No detecta nombres. Se excluye de los archivos del estudio. Sí viaja en el aviso de derivación, que una persona envía a quien recibe la consulta. |
 | `Case.same` | Código de la ficha principal si se verificó que es el mismo pedido (`id_principal`). La ficha unida se conserva y no aporta un arribo. |
 | `Hit.kind = "Novedad"` | Hito opcional: el interesado escribió, se le respondió, visita coordinada, se espera al interesado o queda por contactarlo. |
 | `Hit.kind = "Cierre"` | Resultado general elegido por una persona. Una novedad posterior reabre la ficha. |
@@ -87,5 +89,15 @@ Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. 
 | `Hit.void` | Hecho anulado. Permanece en la ficha y se excluye de demoras y estados. |
 | Situación | No se guarda. `situation()` la deduce de H2, novedades y cierres válidos. La duda y el responsable son independientes. |
 | `Draft` | Borrador de captura. Se guarda aparte, por perfil y ficha, hasta confirmar. No es un registro del estudio ni integra `State`. El texto libre se descarta al guardar. |
+
+## Archivos del estudio
+
+| Archivo | Una fila por | Para qué sirve |
+| --- | --- | --- |
+| `consultas.csv` | Consulta no unida a otra | Llegada, estado, demora, cota, derivaciones y precisión de cada hora. |
+| `hechos.csv` | Hecho, incluidos los anulados y las correcciones | Reconstruir y auditar una ficha. |
+| `cobertura.csv` | Cuenta y día | Contadas, cargadas y faltantes. Distingue «sin cierre» de «cero». |
+
+`estado` separa respuesta con hora, respuesta sin hora confiable, sin respuesta comprobada (la única con `cota_min`), sin respuesta registrada, seguimiento perdido, desistió, se decidió no atender y terminada sin respuesta. `entre_arribos_min` no se exporta: solo tiene sentido en tramos con cobertura continua, y eso se decide al analizar. `fuera_de_horario` usa lunes a viernes de 9 a 17 como referencia y no describe la disponibilidad de nadie.
 
 [Ver requisitos y alcance →](06-requerimientos.md)

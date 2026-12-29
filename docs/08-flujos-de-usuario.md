@@ -10,10 +10,10 @@ Elegí una fecha pasada para que la aplicación acepte todas las horas del ejemp
 
 | Paso | Acción | Qué deberías observar |
 | --- | --- | --- |
-| 1 | En **Oficina**, elegí **Nueva** o **Nueva consulta**. Indicá WhatsApp oficina, `1000`, alquiler y que todavía no respondieron. Guardá. | La ficha queda en espera. Después de reiniciar, el primer código nuevo es `AS-053`. |
+| 1 | En **Oficina**, elegí **Nueva** o **Nueva consulta**. Indicá WhatsApp oficina, `1000`, alquiler y que todavía no respondieron. Guardá. | La ficha queda sin respuesta. Después de reiniciar, el primer código nuevo es `AS-053`. |
 | 2 | En la ficha elegí **Derivar**, seleccioná **Asesor R07** e indicá `1002`. Marcá el aviso al interesado y confirmá el pase. | La ficha sale de la bandeja de Oficina. Quedan registrados el acuse y el pase. |
-| 3 | Cambiá el perfil a **Asesor R07**. Buscá el código en **Pendientes**. | La ficha mantiene el arribo de las 10:00. El aviso aún no produjo H2. |
-| 4 | Tocá **Ya respondí** en la lista, o **Registrar atención** en la ficha. Elegí **Dar información**, WhatsApp asesor y `1025`. Guardá. | En **Respondidas** aparecen cuatro eventos y una demora de **25 min**. |
+| 3 | Cambiá el perfil a **Asesor R07**. Buscá el código en **Sin respuesta**. | La ficha mantiene el arribo de las 10:00. El aviso aún no produjo H2. |
+| 4 | Tocá **Ya respondí** en la lista o en la ficha y elegí **Con botones**. Elegí **Dar información**, WhatsApp asesor y `1025`. Guardá. | En **Respondidas** aparecen cuatro eventos y una demora de **25 min**. |
 
 [Abrir la bandeja](img/bandeja.png) · [Ver el pase](img/pase.png) · [Inspeccionar el historial](img/historial.png)
 
@@ -37,15 +37,21 @@ flowchart TD
 
 **Atención directa.** Si la misma persona recibe y responde, en el alta respondé **Sí** a **¿Ya le respondieron?**. Indicá la primera acción, el canal y el momento real. Si el pedido llegó otro día, el día de la respuesta se pregunta. El sistema guarda dos hechos. Si ambos ocurrieron en el mismo minuto y se conoce el orden, confirmá la coincidencia antes de guardar cero minutos. Si el resultado sugerido no coincide con lo ocurrido, revisá ambas horas.
 
-**Fecha sin hora.** Abrí una ficha pendiente, elegí **Registrar atención** e indicá la acción y el canal. Marcá **No sé la hora**, verificá el día y seleccioná el motivo de la falta de hora. La barra inferior indica que falta una hora. Al guardar, la ficha figura atendida y la demora queda sin calcular. También podés usar la opción al abrir un pedido. El pase todavía requiere hora. Si se desconoce incluso la fecha, queda pendiente la revisión con el titular.
+**Fecha sin hora.** Abrí una ficha pendiente, elegí **Ya respondí** e indicá la acción y el canal. Marcá **No sé la hora**, verificá el día y seleccioná el motivo de la falta de hora. La barra inferior indica que falta una hora. Al guardar, la ficha figura atendida y la demora queda sin calcular. También podés usar la opción al abrir un pedido. El pase todavía requiere hora. Si se desconoce incluso la fecha, queda pendiente la revisión con el titular.
 
 **Solo un saludo o aviso.** Elegí **Solo saludar o avisar**. Se conserva la hora del saludo y la consulta sigue pendiente.
 
 **Varias consultas seguidas.** **Guardar y cargar otra** repite el canal y el día, y deja vacía la hora. **Corregir** reabre la última carga. Si cerrás a mitad de camino o cambiás de aplicación, **Nueva** recupera lo que habías empezado.
 
-**Texto, chat o captura.** Escribí una frase, usá el micrófono del teclado, pegá mensajes copiados o elegí una captura. **Completar la ficha** propone los datos y enumera lo que supuso y lo que falta. Una hora aproximada se confirma con un toque y nunca genera una demora. Nada se guarda hasta confirmar.
+**Texto, chat o captura.** Escribí una frase, usá el micrófono del teclado, pegá mensajes copiados o elegí una captura. **Leer** propone los datos y pregunta lo que falta. Pegar un chat lo lee al instante. Una hora aproximada se confirma con un toque y nunca genera una demora. Nada se guarda hasta confirmar.
 
-**Conversación.** Se marcan la llegada y la primera respuesta concreta. Tocá otro mensaje para cambiarlas. Los saludos, los mensajes automáticos y los avisos de derivación se saltean. Si el pedido ya estaba cargado, elegí la ficha sugerida para sumar solo lo nuevo.
+**Conversación.** Un resumen muestra la llegada, la primera respuesta concreta y la frase de cada una. Si está bien, guardá. Para cambiarlas, abrí **Ver la conversación o corregir** y tocá otro mensaje. Los saludos, los mensajes automáticos, las disculpas y los avisos de derivación se saltean. Si un mensaje no se entiende, se muestra y se pregunta si ya empezó a resolver el pedido. Si la conversación viene de antes, se pregunta si ese fue el primer pedido. Al tocar un mensaje también se puede corregir quién lo escribió. En WhatsApp Web conviene copiar los mensajes y pegarlos: las horas llegan exactas. Si el pedido ya estaba cargado, elegí la ficha sugerida para sumar solo lo nuevo.
+
+**Un chat de otra consulta.** Abrí `AS-052`, tocá **Ya respondí** y pegá un chat que empezó a otra hora. La app avisa que no parece de esa ficha y ofrece cargarlo como consulta nueva.
+
+**Dos pedidos en un chat.** Si más adelante aparece un pedido distinto, la app pregunta si es otra consulta. Con **Es otra consulta** se guardan dos fichas, cada una con su demora. En una charla personal, **No cargar nada** cierra sin guardar.
+
+**Derivar a otro teléfono.** Después de derivar tocá **Avisarle** y mandá el aviso. Quien lo recibe lo pega en App-Sim y obtiene la misma ficha con su llegada original.
 
 **Varias juntas.** `10:15 alquiler, respondí 10:30. 11:20 venta, pendiente.` abre una lista. Solo se guardan las marcadas. Las filas de una planilla llegan sin marcar, porque pueden ser solo un clic.
 
@@ -61,7 +67,9 @@ flowchart TD
 
 **Corregir.** El lápiz junto a cada hecho cambia hora, canal o clasificación. Si una respuesta era solo un saludo, elegí **Solo saludar o avisar** y la consulta vuelve a quedar por responder. **Anular** sirve para un hecho cargado en la consulta equivocada. El valor anterior queda a la vista.
 
-**Cierre.** En **Jornada** o **Mi jornada** indicá la cobertura del día. Probá **Cobertura parcial** y volvé a abrir el cierre. Si el perfil ya registró un arribo del día, la opción de cero pedidos debe producir una advertencia.
+**Cierre.** En **Jornada** indicá si pudiste revisar tus canales y cuántas consultas contaste. La app lo compara con lo cargado y avisa cuántas faltan. Un número menor que el cargado no se acepta. Los días sin cierre de la última semana aparecen en la bandeja. Marcá **Me fijé** si comprobaste que lo pendiente sigue igual.
+
+**Datos del estudio.** Desde el cierre, **Enviar los datos al equipo** abre la salida. Para ensayar la unión, desplegá la sección del equipo y elegí dos archivos.
 
 El cambio de perfil ensaya el recorrido en un solo navegador. El control de acceso real se comprobará con cuentas independientes.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ImageUp } from "lucide-react";
+import { ClipboardPaste, ImageUp } from "lucide-react";
 import type { Chat } from "./chat";
 import { readChat } from "./chat";
 import { readTable } from "./batch";
@@ -14,6 +14,8 @@ type Props = {
   files?: File[];
   change: (text: string) => void;
   enter: () => void;
+  /** Texto pegado de una vez. Devuelve si ya se pudo leer. */
+  pasted: (text: string) => boolean;
   /** Mensajes leídos de una captura. La imagen ya se descartó. */
   found: (chat: Chat) => void;
 };
@@ -27,6 +29,7 @@ export function Intake({
   files,
   change,
   enter,
+  pasted,
   found,
 }: Props) {
   const [progress, setProgress] = useState<number>();
@@ -83,6 +86,19 @@ export function Intake({
     }
     if (alive.current) setProgress(undefined);
   }
+  /** Solo al tocar el botón, y el teléfono puede volver a pedir permiso. */
+  async function paste() {
+    warn("");
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim())
+        return warn("No hay texto copiado. Copiá los mensajes y volvé.");
+      if (!pasted(text)) change(text);
+    } catch {
+      if (alive.current)
+        warn("Mantené apretado el cuadro de texto y elegí Pegar.");
+    }
+  }
   const messages = readChat(value).length;
   const rows = messages ? 0 : (readTable(value)?.drafts.length ?? 0);
   return (
@@ -114,11 +130,10 @@ export function Intake({
           }}
           onPaste={(e) => {
             // Excel copia celdas también como imagen: ahí manda el texto.
-            if (
-              !e.clipboardData.files.length ||
-              e.clipboardData.getData("text/plain")
-            )
-              return;
+            const text = e.clipboardData.getData("text/plain");
+            if (text && !value.trim() && pasted(text))
+              return e.preventDefault();
+            if (!e.clipboardData.files.length || text) return;
             e.preventDefault();
             void take([...e.clipboardData.files]);
           }}
@@ -131,20 +146,28 @@ export function Intake({
         />
       </label>
       {progress === undefined ? (
-        <label className="pickFile outline">
-          <ImageUp size={17} />
-          Elegir captura o archivo
-          <input
-            type="file"
-            name="file"
-            multiple
-            accept="image/*,.txt,.csv,.tsv"
-            onChange={(e) => {
-              void take([...(e.target.files ?? [])]);
-              e.target.value = "";
-            }}
-          />
-        </label>
+        <div className="sources">
+          {!!navigator.clipboard?.readText && (
+            <button type="button" className="outline" onClick={paste}>
+              <ClipboardPaste size={17} />
+              Pegar chat
+            </button>
+          )}
+          <label className="pickFile outline">
+            <ImageUp size={17} />
+            Captura o archivo
+            <input
+              type="file"
+              name="file"
+              multiple
+              accept="image/*,.txt,.csv,.tsv"
+              onChange={(e) => {
+                void take([...(e.target.files ?? [])]);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
       ) : (
         <p className="note" role="status">
           Leyendo en este dispositivo… {Math.round(progress * 100)} %

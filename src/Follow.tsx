@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Sparkles, X } from "lucide-react";
 import { channelName } from "./Capture";
 import {
+  clash,
   isPasted,
   readChat,
   toAnswer,
@@ -76,6 +77,8 @@ type Props = {
   save: (c: Case) => void;
   /** La frase describía la primera atención de una consulta pendiente. */
   answerWith: (draft: Draft) => void;
+  /** El chat no era de esta ficha. */
+  asNew: (chat: Chat) => void;
   close: () => void;
 };
 
@@ -86,6 +89,7 @@ export function Follow({
   chat: given,
   save,
   answerWith,
+  asNew,
   close,
 }: Props) {
   const id = draftKey(role, target) + "/novedad";
@@ -96,7 +100,11 @@ export function Follow({
     given ? "escribir" : initial ? "tocar" : d.notes ? "escribir" : readMode(),
   );
   const [chat, setChat] = useState(given);
-  const marked = useRef<{ chat: Chat; pick: Marked }>(undefined);
+  const [marked, mark] = useState<{ chat: Chat; pick: Marked }>();
+  // Si se llegó desde la sugerencia, la persona ya eligió la ficha.
+  const [sure, confirm] = useState(!!given);
+  const wrong =
+    chat && marked && !sure ? clash(marked.chat.messages, target) : undefined;
   const [error, warn] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const empty = !d.items.length && !d.text;
@@ -120,9 +128,16 @@ export function Follow({
     !only.time.dateOnly &&
     only.time.day === today();
 
+  function pasted(text: string) {
+    const messages = readChat(text);
+    if (messages.length) setChat({ messages, how: "chat" });
+    return messages.length > 0;
+  }
   function read() {
-    if (chat) {
-      const { chat: read, pick } = marked.current!;
+    if (chat && marked) {
+      const { chat: read, pick } = marked;
+      if (wrong) return warn("Primero elegí una de las opciones.");
+      if (pick.ask) return warn(pick.ask);
       if (target.owner === role && !answer(target) && pick.reply >= 0) {
         keepDraft(id);
         return answerWith(toAnswer(read, pick.reply));
@@ -135,11 +150,7 @@ export function Follow({
     }
     if (!d.text.trim())
       return warn("Escribí, dictá o pegá qué pasó, o elegí una captura.");
-    const messages = readChat(d.text);
-    if (messages.length) {
-      set({ text: "" });
-      return setChat({ messages, how: "chat" });
-    }
+    if (pasted(d.text)) return set({ text: "" });
     const next = fit(interpretUpdate(d.text, role), target, role);
     if ("answer" in next) {
       keepDraft(id);
@@ -197,15 +208,35 @@ export function Follow({
       />
       {asking ? (
         chat ? (
-          <Messages
-            chat={chat}
-            target={target}
-            change={(read, pick) => {
-              marked.current = { chat: read, pick };
-              warn("");
-            }}
-            discard={() => setChat(undefined)}
-          />
+          <>
+            {wrong && (
+              <div className="question" role="group" aria-label="Otra ficha">
+                <p>
+                  <b>Este chat no parece de {target.id}.</b> {wrong}
+                </p>
+                <div>
+                  <button type="button" onClick={() => asNew(chat)}>
+                    Cargarlo como consulta nueva
+                  </button>
+                  <button type="button" onClick={() => confirm(true)}>
+                    Sí es de {target.id}
+                  </button>
+                </div>
+              </div>
+            )}
+            <Messages
+              chat={chat}
+              target={target}
+              change={(chat, pick) => {
+                mark({ chat, pick });
+                warn("");
+              }}
+              discard={() => {
+                setChat(undefined);
+                mark(undefined);
+              }}
+            />
+          </>
         ) : (
           <Intake
             label="Contá qué pasó o traé la conversación"
@@ -214,6 +245,7 @@ export function Follow({
             help="Escribí, dictá con el teclado o pegá mensajes copiados de WhatsApp. Solo lo importante. Se lee en este dispositivo; el dictado depende de tu teclado."
             change={(text) => set({ text })}
             enter={read}
+            pasted={pasted}
             found={setChat}
           />
         )

@@ -6,15 +6,13 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 
 // El lector de capturas se sirve desde la propia aplicación, sin CDN. Queda
 // fuera del HTML autónomo y solo se descarga cuando alguien elige una captura.
-const core = "node_modules/tesseract.js-core/tesseract-core-";
 const files = [
-  "node_modules/tesseract.js/dist/tesseract.esm.min.js",
-  "node_modules/tesseract.js/dist/worker.min.js",
-  "node_modules/tesseract.js/LICENSE.md",
-  core + "lstm.wasm.js",
-  core + "simd-lstm.wasm.js",
-  core + "relaxedsimd-lstm.wasm.js",
-  "node_modules/@tesseract.js-data/spa/4.0.0_best_int/spa.traineddata.gz",
+  "node_modules/onnxruntime-web/dist/ort.wasm.min.mjs",
+  "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+  "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+  "reader/letras.ort",
+  "reader/signos.txt",
+  "reader/LICENCIAS.md",
 ];
 const reader: Plugin = {
   name: "lector-de-capturas",
@@ -25,7 +23,11 @@ const reader: Plugin = {
       if (!file) return next();
       res.setHeader(
         "Content-Type",
-        name.endsWith(".js") ? "text/javascript" : "application/octet-stream",
+        /js$/.test(name)
+          ? "text/javascript"
+          : name.endsWith(".wasm")
+            ? "application/wasm"
+            : "application/octet-stream",
       );
       createReadStream(file).pipe(res);
     });

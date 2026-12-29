@@ -10,6 +10,8 @@ Se propone incorporar pedidos nuevos durante **siete días consecutivos**, desde
 
 Un pedido del domingo a las 23:55 atendido el lunes a las 00:10 aporta 15 minutos. Un pedido nuevo del segundo lunes a las 00:00 ya queda fuera. La extensión es común a la cohorte, por lo que cada episodio dispone de un tiempo de seguimiento distinto.
 
+Saberse observado puede cambiar la forma de responder, sobre todo al comienzo. Se propone una semana previa de práctica, que se analiza aparte y no se mezcla con la ventana. La aplicación no muestra un cronómetro en marcha ni compara personas.
+
 Se priorizan los pedidos por WhatsApp de los asesores y por portales en publicaciones bajo observación. La cuenta institucional, las llamadas y los mensajes privados de redes se incluyen cuando su titular participa y puede verificar el canal. El correo independiente queda fuera. Se contemplan pedidos fuera del horario de oficina.
 
 ## Recorrido de una consulta
@@ -36,11 +38,15 @@ El horario habitual de una persona, su disponibilidad efectiva y el período que
 
 Por ejemplo, si un pedido llegó el domingo a las 22:00 y se verificó la ausencia de H2 hasta el miércoles a las 00:00, la cota es 50 horas. Registrar 50 horas como si fueran una respuesta observada sesgaría la medición.
 
+**Conteo independiente.** En el cierre, cada titular cuenta primero en sus canales y recién después ve cuántas consultas cargó. La diferencia estima omisiones de esa cuenta y ese día, no de toda la inmobiliaria. Un día sin cierre no equivale a cero. Si quien cuenta es quien cargó, puede repetir el mismo olvido, por lo que sigue haciendo falta la revisión de otra persona en franjas elegidas de antemano.
+
+**Pendientes.** «Me fijé y sigue así» agrega un control con su hora. Solo ese control permite calcular una cota. Una ficha que nadie volvió a mirar queda como «sin respuesta registrada».
+
 ## Control y resguardo
 
 Seleccionar franjas de revisión por participante y canal antes de comenzar. El titular reconstruye primero los pedidos del canal y luego los compara con el registro. Conservar el resultado previo a las correcciones para estimar omisiones y duplicaciones. Cada modificación debe preservar valor anterior, motivo, responsable y evidencia.
 
-Ante un envío incierto, comprobar si el evento existe antes de reintentar. Si es necesario, recuperar la hora desde el canal original. La herramienta compartida deberá permitir el reintento seguro. La versión local aún no lo implementa.
+Ante un envío incierto, comprobar si el evento existe antes de reintentar. Si es necesario, recuperar la hora desde el canal original. La herramienta compartida deberá permitir el reintento seguro. La versión local une archivos repetidos sin duplicar, pero todavía no envía datos a un servidor.
 
 La correspondencia entre identidades y códigos quedará restringida a la organización. La base de análisis seudonimizada excluirá mensajes, direcciones exactas y datos de contacto. La existencia de una tabla de correspondencias impide tratar esos códigos como garantía de anonimato.
 

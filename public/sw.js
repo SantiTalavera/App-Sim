@@ -1,6 +1,6 @@
 // Funciona sin conexión y recibe lo compartido desde otra aplicación.
 // Lo compartido queda en memoria hasta que la página lo pide. No se guarda.
-const cache = "app-sim-v1";
+const cache = "app-sim-v2";
 let shared = null;
 
 self.addEventListener("install", (e) => {
@@ -9,7 +9,17 @@ self.addEventListener("install", (e) => {
     caches.open(cache).then((c) => c.addAll(["./", "./manifest.webmanifest"])),
   );
 });
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) =>
+  e.waitUntil(
+    (async () => {
+      // El lector anterior ocupaba varios MB: no hace falta conservarlo.
+      for (const name of await caches.keys())
+        if (name.startsWith("app-sim-") && name !== cache)
+          await caches.delete(name);
+      await self.clients.claim();
+    })(),
+  ),
+);
 self.addEventListener("message", (e) => {
   if (e.data !== "recibir") return;
   e.ports[0].postMessage(shared);

@@ -393,7 +393,13 @@ function readChannels({ take }: Reader, role: string, notes: string[]) {
 }
 
 /** Operación, inmueble y zona que se nombran sin ambigüedad. */
-export function readSearch(rest: string) {
+export function readSearch(said: string) {
+  // «Tiene cochera» describe otro inmueble.
+  const rest = said.replace(
+    /\b(?:con|sin|tiene|tienen|incluye|trae|y|la) (?:\w+ )?(?:cocheras?|garage)\b/g,
+    " ",
+  );
+  const valuation = /\b(?:tasar|tasacion(?:es)?|tasador\w*|tasan)\b/.test(rest);
   const temporary = /\b(?:temporario|temporaria|temporal)\b/.test(rest);
   const rent = /\b(?:alquiler|alquileres|alquilar|alquila)\b/.test(rest);
   const sale = /\b(?:venta|ventas|vender|compra|comprar)\b/.test(rest);
@@ -401,8 +407,9 @@ export function readSearch(rest: string) {
     only(words.filter(([re]) => re.test(rest)).map(([, value]) => value)) ||
     unset;
   return {
-    op:
-      sale && (rent || temporary)
+    op: valuation
+      ? "Tasación"
+      : sale && (rent || temporary)
         ? "Varias"
         : temporary
           ? "Alquiler temporario"

@@ -6,14 +6,18 @@ La verificación comprueba que el programa aplique las reglas previstas. La vali
 
 ## Pruebas reproducibles de D02
 
-Seguí las [instrucciones de instalación y pruebas](../README.md). La [configuración de Playwright](../playwright.config.ts) ejecuta cada escenario de [flow.spec.ts](../tests/flow.spec.ts), [seguimiento.spec.ts](../tests/seguimiento.spec.ts), [captura.spec.ts](../tests/captura.spec.ts) y las frases de [interpret.spec.ts](../tests/interpret.spec.ts) en Chromium con ventanas de 390 × 844 y 1366 × 860 píxeles. El reloj se fija en hora argentina. Las pruebas abren el archivo compilado en contextos independientes.
+Seguí las [instrucciones de instalación y pruebas](../README.md). La [configuración de Playwright](../playwright.config.ts) ejecuta cada escenario de [flow.spec.ts](../tests/flow.spec.ts), [seguimiento.spec.ts](../tests/seguimiento.spec.ts), [captura.spec.ts](../tests/captura.spec.ts), [estudio.spec.ts](../tests/estudio.spec.ts) y las frases de [interpret.spec.ts](../tests/interpret.spec.ts) en Chromium con ventanas de 390 × 844 y 1366 × 860 píxeles. El reloj se fija en hora argentina. Las pruebas abren el archivo compilado en contextos independientes.
 
 | Escenario | Qué comprueba | Requisitos |
 | --- | --- | --- |
 | Pase, acuse y H2 con carga posterior | Ausencia en la bandeja de otro perfil, espera abierta tras H1, rechazo de las 09:59 y de las 10:01 para el receptor del pase de las 10:02, demora de 25 min, cuatro eventos y recuperación al recargar | RF01–RF03 |
 | Duda, aclaración y cierre | Marca de duplicado, retiro de la marca y conservación del cierre parcial | RF04–RF05 |
 | Alta y atención en un paso | Rechazo de un alta sin hora, dos eventos y confirmación obligatoria para registrar cero minutos | RF01, RF03 |
-| Cierre incompatible | Rechazo de cero pedidos para un perfil que ya recibió consultas ese día | RF05 |
+| Cierre incompatible | Rechazo de un conteo menor que lo cargado | RF05 |
+| Conteo y controles | Días anteriores, faltantes y comprobación de pendientes | RF05, RF06 |
+| Chat ajeno, dos pedidos y charla personal | Un chat de otra consulta no se suma a la ficha abierta. Dos pedidos dan 15 y 23 min. Una charla no obliga a cargar nada | RF11 |
+| Unión, exportación y aviso | Una consulta derivada entre teléfonos cuenta una vez y mide 25 min. El archivo no lleva señas y repetirlo no duplica | RF07, RF08 |
+| Registro ilegible | Se conserva una copia antes de empezar de nuevo | RN02 |
 | Atención sin hora | Exige motivo, conserva H2 y su día al recargar y omite la duración | RF03, RF06 |
 | Arribo sin hora con pase | Rechaza una fecha futura, conserva el día original y no inventa una demora | RF01–RF03, RF06 |
 | Cambio de día | De 23:55 a 00:10 del día siguiente se muestran 15 minutos antes y después de guardar. El día de respuesta es obligatorio | RF01, RF03 |
@@ -28,14 +32,19 @@ Seguí las [instrucciones de instalación y pruebas](../README.md). La [configur
 | Novedad en una frase | Conserva H2, pide las horas que faltan y no cambia nada antes de elegir ficha | RF10 |
 | Datos anteriores | Registros y borradores previos se abren sin cambios | RN02 |
 | Lectura de frases | Horas, días, canales y acciones. Importes ignorados y ambigüedades vacías | RF01, RF03 |
-
 | Chat, lote y planilla | Un chat propone 18 min sin conservar mensajes y continúa una ficha existente. Solo se guardan las marcadas. Una fila del CRM entra sin marcar | RF11 |
 | Hora aproximada | Se confirma con un toque y no produce duración | RF06, RF11 |
-| Captura y contenido compartido | Lee una captura inventada sin pedidos a otros servidores. Recibe texto compartido y abre sin conexión | RF11 |
+| Captura y contenido compartido | Lee capturas inventadas sin pedidos a otros servidores, con cualquier color de burbuja. Sin dos columnas pide confirmar quién escribió. No da por pendiente lo que no se ve. Recibe texto compartido y abre sin conexión | RF11 |
 
-**Resultado del ensayo de D02.** Pasaron las 122 ejecuciones: 61 pruebas en dos tamaños de ventana.
+**Resultado del ensayo de D02.** Pasaron las 168 ejecuciones: 84 pruebas en dos tamaños de ventana.
 
-**Lectura de capturas.** Se midió con 32 capturas sintéticas de estilo WhatsApp (claro y oscuro, cuatro resoluciones, cambio de día). De 144 mensajes, 127 horas se leyeron exactas, 17 quedaron para confirmar y ninguna incorrecta se dio por segura. En 16 capturas con fondo dibujado y JPEG comprimido fueron 68 de 72, 4 y ninguna. No es una estimación para teléfonos reales: falta ensayarlo con capturas ficticias tomadas en teléfonos reales. Falta probar teléfonos físicos, sesiones independientes y redes inestables.
+**Lectura de capturas.** Se midió con 118 capturas inventadas: Android, iPhone y Web, modo claro y oscuro, burbujas de otros colores, fondos dibujados o con foto, letra grande y chica, JPEG, recortes, citas, fotos y audios. De 705 mensajes, 664 horas se leyeron exactas, 39 quedaron para confirmar, 2 mensajes con foto no se identificaron y ninguna hora incorrecta se dio por segura. En 70 de esas capturas se midió también la propuesta de llegada y respuesta: 60 correctas, 10 con una pregunta y ninguna errónea sin avisar. La versión anterior erraba 37 sin avisar. Las capturas las generó el mismo equipo que ajustó el lector. No es una estimación para teléfonos reales: falta ensayarlo con capturas ficticias tomadas en ellos.
+
+**Lectura de conversaciones.** Se midió con 130 conversaciones inventadas en cuatro grupos. Los dos últimos se escribieron con las reglas ya cerradas y se midieron una sola vez antes de corregir. En el tercero (36) hubo 5 respuestas erróneas sin avisar, contra 9 de la versión anterior, y se corrigieron las causas. En el cuarto (24) hubo 0 contra 10, con una pregunta en 8 casos. Con mensajes reales hay que esperar errores: por eso todo se revisa antes de guardar.
+
+**Quién consulta, dos pedidos y mensajes ajenos.** Un quinto grupo de 12 conversaciones se escribió con las reglas cerradas y se midió una vez: 10 dieron lo esperado. Las otras dos, el reclamo de un inquilino y el mensaje de un proveedor, se proponían como consulta sin preguntar. Ahora se preguntan. Son pocos casos inventados y no estiman la precisión con chats reales.
+
+Falta probar teléfonos físicos, sesiones independientes y redes inestables.
 
 ## Pruebas pendientes antes de usar datos reales
 
@@ -45,7 +54,7 @@ Seguí las [instrucciones de instalación y pruebas](../README.md). La [configur
 | Envío interrumpido | La interfaz distingue un envío incierto. El reintento conserva un solo hecho y la bandeja correcta. |
 | Corrección y duplicado | Una hora rectificada deja rastro. Dos fichas del mismo pedido conservan la relación y aportan un solo arribo. |
 | Corte y cobertura | El instrumento diferencia censura, pérdida de seguimiento y atención sin hora fiable. Un tramo sin revisar no produce un cero. |
-| Exportación | Al reconstruir el ejemplo de derivación se recuperan una ficha, cuatro eventos y 25 minutos, sin identificadores personales. |
+| Exportación | Con archivos de teléfonos reales, el ejemplo de derivación da una ficha, cuatro eventos y 25 minutos, sin identificadores personales. |
 
 ## Ensayo de uso con participantes
 

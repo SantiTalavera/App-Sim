@@ -14,6 +14,8 @@ type Props = {
   /** Columnas que no se leyeron y filas sin fecha. */
   ignored?: string[];
   skipped?: number;
+  /** Algo que no entró en la lista. */
+  note?: string;
   save: (drafts: Draft[]) => void;
   close: () => void;
 };
@@ -25,6 +27,7 @@ export function Several({
   drafts,
   ignored = [],
   skipped = 0,
+  note,
   save,
   close,
 }: Props) {
@@ -109,6 +112,7 @@ export function Several({
           {skipped > 0 && " Filas sin fecha reconocible: " + skipped + "."}
         </p>
       )}
+      {note && <p className="note">{note}</p>}
       {missing && (
         <Choices
           name="allChannel"
@@ -168,6 +172,9 @@ export function Several({
                 </small>
               </span>
             </label>
+            {d.said?.map((text, n) => (
+              <q key={n}>{text}</q>
+            ))}
             {same && (
               <p className="help">
                 Se parece a {same.id}, de {when(same.events[0], clock())}.{" "}

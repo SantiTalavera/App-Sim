@@ -11,6 +11,8 @@ import {
   needsSameMinute,
   personal,
   ownWhatsApp,
+  prefer,
+  preferences,
   problems,
   readMode,
   savedDraft,
@@ -21,10 +23,18 @@ import {
 } from "./draft";
 import { readTable, splitBatch, type Table } from "./batch";
 import {
+  clash,
+  conversations,
   isPasted,
+  propose as pickFrom,
+  others,
+  ours,
   readChat,
+  relate,
+  theirs,
   toAnswer,
   toDraft,
+  toDrafts,
   type Chat,
   type Pick as Marked,
 } from "./chat";
@@ -35,8 +45,11 @@ import { fit } from "./followup";
 import { Intake } from "./Intake";
 import { interpret, interpretUpdate } from "./interpret";
 import { Messages } from "./Messages";
+import { readTicket } from "./study";
+import { Summary } from "./Summary";
 import {
   actions,
+  answer,
   channels,
   clock,
   dayOf,
@@ -79,15 +92,22 @@ type Props = {
   carry?: Pick<Draft, "channel" | "start">;
   /** Confirmación de la ficha anterior al cargar varias seguidas. */
   notice?: { text: string; undo: () => void };
-  save: (draft: Draft, again: boolean) => void;
+  /** `rest` es otro pedido que venía en el mismo chat. */
+  save: (draft: Draft, again: boolean, rest?: Chat) => void;
   /** Decidió que no es nueva: sigue en la ficha existente. */
   resume: (c: Case, draft: Draft, chat?: Chat) => void;
   /** Una candidata de una carga múltiple: se devuelve sin registrar. */
   nested?: boolean;
   /** Lo que llegó compartido desde otra aplicación. */
   incoming?: { text: string; files: File[] };
-  /** El texto o la planilla traía varias consultas. */
-  several?: (drafts: Draft[], table?: Table) => void;
+  /** Conversación ya leída. */
+  chat?: Chat;
+  /** El texto, la planilla o los chats traían varias consultas. */
+  several?: (drafts: Draft[], table?: Table, note?: string) => void;
+  /** El chat no era de esta ficha. */
+  asNew?: (chat: Chat) => void;
+  /** Pegaron el aviso de una derivación. */
+  receive?: (c: Case) => void;
   /** Hablaba de una consulta que ya estaba. */
   asUpdate?: (text: string) => void;
   close: () => void;
@@ -103,7 +123,10 @@ export function Capture(props: Props) {
     notice,
     nested,
     incoming,
+    chat: given,
     several,
+    asNew,
+    receive,
     asUpdate,
     save,
     resume,
@@ -111,16 +134,18 @@ export function Capture(props: Props) {
   } = props;
   const id = draftKey(role, target);
   const fresh = () => ({ ...blank(ownWhatsApp(role)), ...carry });
+  // Lo que llega de afuera no toca una carga a medio hacer.
+  const apart = nested || !!incoming || !!given;
   const [recovered, setRecovered] = useState(
-    () => !initial && !incoming && !!savedDraft(id, blank()),
+    () => !initial && !apart && !!savedDraft(id, blank()),
   );
   const [d, setDraft] = useState<Draft>(() =>
     incoming
       ? { ...fresh(), text: incoming.text }
-      : (initial ?? savedDraft(id, blank()) ?? fresh()),
+      : (initial ?? (apart ? undefined : savedDraft(id, blank())) ?? fresh()),
   );
   const [mode, setMode] = useState<Mode>(() =>
-    incoming
+    incoming || given
       ? "escribir"
       : target || nested
         ? "tocar"
@@ -131,8 +156,16 @@ export function Capture(props: Props) {
           : readMode(),
   );
   // La conversación vive solo acá: al cerrar, desaparece.
-  const [chat, setChat] = useState<Chat>();
-  const marked = useRef<{ chat: Chat; pick: Marked }>(undefined);
+  const [chat, setChat] = useState(given);
+  const [marked, mark] = useState<{
+    chat: Chat;
+    pick: Marked;
+    mine?: string;
+  }>();
+  /** Correcciones hechas sobre el resumen. */
+  const [over, setOver] = useState<Partial<Draft>>({});
+  /** La persona ya dijo si el chat es o no de la ficha. */
+  const [sure, confirm] = useState(false);
   const [error, warn] = useState("");
   const [extra, showExtra] = useState(
     d.type !== unset || d.zone !== unset || !!d.doubt,
@@ -142,9 +175,12 @@ export function Capture(props: Props) {
   const pristine = useRef(!initial && !recovered);
   useEffect(() => {
     // Una apertura sin cambios no deja borrador.
-    if (!pristine.current && !nested)
+    if (!pristine.current && !apart)
       keepDraft(id, touched && !isPasted(d.text) ? d : undefined);
-  }, [d, id, touched, nested]);
+  }, [d, id, touched, apart]);
+  useEffect(() => {
+    if (incoming?.text && pasted(incoming.text)) set({ text: "" });
+  }, []);
 
   const set = (patch: Partial<Draft>) => {
     pristine.current = false;
@@ -156,7 +192,6 @@ export function Capture(props: Props) {
   const { start, end } = moments(d, target);
   const left = problems(d, role, target);
   const via = viaOf(d, role, target);
-  const twins = target ? [] : similar(d, cases);
   const same = target ? 0 : lookSame(d, cases);
   const known = (m: typeof start) => m.at === null || Number.isFinite(m.at);
 
@@ -165,24 +200,105 @@ export function Capture(props: Props) {
     showExtra(next.type !== unset || next.zone !== unset || !!next.doubt);
     form.current?.parentElement?.scrollTo(0, 0);
   }
-  function read() {
+  /** Un chat, o varios pegados juntos. */
+  function take(next: Chat) {
+    const groups = conversations(next.messages, preferences().name);
+    warn("");
+    setOver({});
+    confirm(false);
+    if (groups.length < 2) return setChat(next);
+    if (target) {
+      const own = groups.find(({ messages }) => {
+        const pick = pickFrom(messages, theirs);
+        return relate(messages, pick, [target]);
+      });
+      return own
+        ? setChat({ ...next, messages: own.messages })
+        : warn("Son varios chats y ninguno parece de " + target.id + ".");
+    }
+    const drafts = groups.map(({ messages }) =>
+      toDrafts(
+        { ...next, messages },
+        others(messages, pickFrom(messages, theirs)),
+        role,
+      ),
+    );
+    const none = drafts.filter((g) => !g.length).length;
+    if (none === groups.length)
+      return warn(
+        "Son " + groups.length + " chats y en ninguno encontré un pedido.",
+      );
+    several?.(
+      drafts.flat(),
+      undefined,
+      none
+        ? (none === 1
+            ? "En 1 chat no encontré un pedido"
+            : "En " + none + " chats no encontré un pedido") +
+            ". Si lo hubo, cargalo aparte."
+        : undefined,
+    );
+  }
+  function pasted(text: string) {
+    const c = !target && readTicket(text);
+    if (c && receive) {
+      receive(c);
+      return true;
+    }
+    const messages = readChat(text);
+    if (!messages.length) return false;
+    take({ messages, how: "chat" });
+    return true;
+  }
+  const pick = marked?.pick;
+  const readMessages = chat && marked ? marked.chat.messages : [];
+  // Una ficha cargada con la misma hora, o un chat que no es de esta ficha.
+  const twin =
+    pick && !target && !sure ? relate(readMessages, pick, cases) : undefined;
+  const wrong = target && !sure ? clash(readMessages, target) : undefined;
+  const proposed: Draft | undefined =
+    !chat ||
+    !marked ||
+    !pick ||
+    pick.ask ||
+    twin ||
+    wrong ||
+    (target ? pick.reply : pick.arrival) < 0
+      ? undefined
+      : {
+          ...(target
+            ? toAnswer(marked.chat, pick.reply)
+            : toDraft(marked.chat, pick, role)),
+          ...over,
+        };
+  const split = !target && proposed ? (pick?.others ?? []) : [];
+  const nothing =
+    !!pick && !pick.ask && !target && pick.arrival < 0 && !twin && !!chat;
+  /** Desde dónde sigue el otro pedido del mismo chat. */
+  const rest = (from?: number): Chat | undefined =>
+    from === undefined || !marked
+      ? undefined
+      : { ...marked.chat, messages: marked.chat.messages.slice(from) };
+  function finish(draft: Draft, again: boolean) {
+    if (marked?.mine && ![ours, theirs].includes(marked.mine))
+      prefer({ name: marked.mine });
+    save(draft, again, target && rest(pick?.others?.[0]));
+  }
+  function read(again = false) {
     if (chat) {
-      const { chat: read, pick } = marked.current!;
-      if (target)
-        return pick.reply < 0
-          ? warn("Tocá el mensaje con la primera respuesta.")
-          : propose(toAnswer(read, pick.reply));
-      return pick.arrival < 0
-        ? warn("Tocá el mensaje con el pedido.")
-        : propose(toDraft(read, pick, role));
+      if (nothing) return close();
+      if (wrong || twin) return warn("Primero elegí una de las opciones.");
+      if (pick?.ask) return warn(pick.ask);
+      if (!proposed) return warn("Tocá el mensaje con la primera respuesta.");
+      if (split.length) return several?.(toDrafts(marked!.chat, split, role));
+      // Si falta algo, se completa en la ficha; si no, ya se revisó acá.
+      return problems(proposed, role, target).length
+        ? propose(proposed)
+        : finish(proposed, again);
     }
     if (!d.text.trim())
       return warn("Escribí, dictá o pegá qué pasó, o elegí una captura.");
-    const messages = readChat(d.text);
-    if (messages.length) {
-      set({ text: "" });
-      return setChat({ messages, how: "chat" });
-    }
+    if (pasted(d.text)) return set({ text: "" });
     if (target) {
       const next = fit(interpretUpdate(d.text, role), target, role);
       return "answer" in next
@@ -197,8 +313,9 @@ export function Capture(props: Props) {
   }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (asking) return read();
     const button = (e.nativeEvent as SubmitEvent).submitter;
+    const again = button?.getAttribute("value") === "otra";
+    if (asking) return read(again);
     // Enter puede llegar antes de salir del campo de hora.
     const ready = {
       ...d,
@@ -218,8 +335,8 @@ export function Capture(props: Props) {
       });
       return;
     }
-    keepDraft(id);
-    save(ready, button?.getAttribute("value") === "otra");
+    if (!apart) keepDraft(id);
+    finish(ready, again);
   }
 
   const wait = duration(start, end);
@@ -240,12 +357,53 @@ export function Capture(props: Props) {
           ? "Queda pendiente · Llegó " + when(start, clock())
           : "Queda pendiente";
 
+  /** Fichas parecidas: se sugieren, nunca se eligen solas. */
+  const alike = (draft: Draft) => {
+    const list = similar(draft, cases);
+    if (!list.length) return;
+    return (
+      <div className="twins">
+        <p>¿Ya estaba cargada? Si es el mismo pedido, seguí ahí.</p>
+        {list.map((c) => (
+          <button
+            type="button"
+            key={c.id}
+            onClick={() => resume(c, draft, chat && marked?.chat)}
+          >
+            <b>{nameOf(c)}</b>
+            <span>
+              {c.id} · {when(c.events[0], clock())}
+              {c.owner !== role && " · La tiene " + c.owner}
+            </span>
+          </button>
+        ))}
+        {!draft.doubt && (
+          <button
+            type="button"
+            className="unsure"
+            onClick={() => {
+              const patch = { doubt: doubts[0] };
+              if (asking) return setOver({ ...over, ...patch });
+              set(patch);
+              showExtra(true);
+            }}
+          >
+            No estoy seguro
+          </button>
+        )}
+      </div>
+    );
+  };
+  /** Hay una pregunta arriba: el botón no compite con ella. */
+  const waiting = asking && !!chat && !proposed && !nothing;
+  const incompleteChat =
+    !!proposed && problems(proposed, role, target).length > 0;
   return (
     <form ref={form} className="capture" onSubmit={submit} noValidate>
       <div className="modalHead">
         <h2 id="heading">
           {target
-            ? "Registrar atención"
+            ? "Primera respuesta"
             : nested
               ? "Revisar consulta"
               : "Nueva consulta"}
@@ -255,9 +413,11 @@ export function Capture(props: Props) {
         </button>
       </div>
       {target && (
-        <p className="hint">
-          {target.id} · {nameOf(target)} · Llegó{" "}
-          {when(target.events[0], clock())}
+        <p className="about">
+          <b>{nameOf(target)}</b>
+          <span>
+            {target.id} · Llegó {when(target.events[0], clock())}
+          </span>
         </p>
       )}
       {notice && !touched && (
@@ -270,7 +430,8 @@ export function Capture(props: Props) {
       )}
       {recovered && touched && (
         <p className="note" role="status">
-          Seguís con lo que habías empezado.
+          Quedó una carga sin terminar
+          {d.start.time && ", de las " + d.start.time}.
           <button
             type="button"
             onClick={() => {
@@ -279,7 +440,7 @@ export function Capture(props: Props) {
               set(fresh());
             }}
           >
-            Empezar de cero
+            Descartarla
           </button>
         </p>
       )}
@@ -317,22 +478,99 @@ export function Capture(props: Props) {
           help="Escribí, dictá con el teclado o pegá mensajes copiados de WhatsApp. También varias consultas juntas. Se lee en este dispositivo; el dictado depende de tu teclado."
           change={(text) => set({ text })}
           enter={read}
-          found={setChat}
+          pasted={pasted}
+          found={take}
         />
       )}
       {asking && chat && (
-        <Messages
-          chat={chat}
-          target={target}
-          change={(read, pick) => {
-            marked.current = { chat: read, pick };
-            warn("");
-          }}
-          discard={() => {
-            setChat(undefined);
-            marked.current = undefined;
-          }}
-        />
+        <>
+          {wrong && target && (
+            <div className="question" role="group" aria-label="Otra ficha">
+              <p>
+                <b>Este chat no parece de {target.id}.</b> {wrong}
+              </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => asNew?.(pick?.ask ? chat : marked!.chat)}
+                >
+                  Cargarlo como consulta nueva
+                </button>
+                <button type="button" onClick={() => confirm(true)}>
+                  Sí es de {target.id}
+                </button>
+              </div>
+            </div>
+          )}
+          {twin && (
+            <div className="question" role="group" aria-label="Ya cargada">
+              <p>
+                <b>Este chat ya está en {twin.id}.</b> {nameOf(twin)}, llegó{" "}
+                {when(twin.events[0], clock())}
+                {answer(twin)
+                  ? ". Ya tiene su primera respuesta."
+                  : ". Falta la primera respuesta."}
+              </p>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => resume(twin, proposed ?? d, marked!.chat)}
+                >
+                  Seguir en {twin.id}
+                </button>
+                {!!pick?.others?.length && (
+                  <button
+                    type="button"
+                    onClick={() => setChat(rest(pick.others![0]))}
+                  >
+                    Cargar solo el pedido nuevo
+                  </button>
+                )}
+                <button type="button" onClick={() => confirm(true)}>
+                  Es otra consulta
+                </button>
+              </div>
+            </div>
+          )}
+          <div hidden={!!wrong}>
+            <Messages
+              key={chat.messages.length + (chat.messages[0]?.text ?? "")}
+              chat={chat}
+              target={target}
+              change={(chat, pick, mine) => {
+                mark({ chat, pick, mine });
+                warn("");
+              }}
+              discard={() => {
+                setChat(undefined);
+                mark(undefined);
+              }}
+            >
+              {proposed && split.length > 0 ? (
+                <p className="note">
+                  Son {split.length + 1} consultas. Las revisás juntas en el
+                  próximo paso.
+                </p>
+              ) : (
+                proposed && (
+                  <>
+                    <Summary
+                      draft={proposed}
+                      target={target}
+                      asked={
+                        target ? undefined : readMessages[pick!.arrival]?.text
+                      }
+                      replied={readMessages[pick!.reply]?.text}
+                      change={(patch) => setOver({ ...over, ...patch })}
+                      edit={() => propose(proposed)}
+                    />
+                    {!target && alike(proposed)}
+                  </>
+                )
+              )}
+            </Messages>
+          </div>
+        </>
       )}
       {(mode === "escribir" || target || nested) && d.notes && (
         <div className="reading">
@@ -423,36 +661,7 @@ export function Capture(props: Props) {
                       : "Del inmueble o del aviso. Sin nombres ni teléfonos.")}
                 </span>
               </label>
-              {twins.length > 0 && !nested && (
-                <div className="twins">
-                  <p>¿Ya estaba cargada? Si es el mismo pedido, seguí ahí.</p>
-                  {twins.map((c) => (
-                    <button
-                      type="button"
-                      key={c.id}
-                      onClick={() => resume(c, d, marked.current?.chat)}
-                    >
-                      <b>{nameOf(c)}</b>
-                      <span>
-                        {c.id} · {when(c.events[0], clock())}
-                        {c.owner !== role && " · La tiene " + c.owner}
-                      </span>
-                    </button>
-                  ))}
-                  {!d.doubt && (
-                    <button
-                      type="button"
-                      className="unsure"
-                      onClick={() => {
-                        set({ doubt: doubts[0] });
-                        showExtra(true);
-                      }}
-                    >
-                      No estoy seguro
-                    </button>
-                  )}
-                </div>
-              )}
+              {!nested && alike(d)}
               <fieldset>
                 <legend>¿Ya le respondieron?</legend>
                 <Choices
@@ -609,21 +818,31 @@ export function Capture(props: Props) {
           )
         )}
         <div className="barButtons">
-          <button className="primary save">
-            {asking ? <Sparkles /> : <Check />}
-            {asking
-              ? "Completar la ficha"
-              : nested
-                ? "Listo"
-                : target
-                  ? "Guardar atención"
-                  : "Guardar consulta"}
+          <button className={(waiting ? "outline" : "primary") + " save"}>
+            {asking && !proposed && !nothing ? <Sparkles /> : <Check />}
+            {nothing
+              ? "No cargar nada"
+              : asking && !chat
+                ? "Leer"
+                : asking && split.length
+                  ? "Revisar las " + (split.length + 1)
+                  : asking && incompleteChat
+                    ? "Completar lo que falta"
+                    : asking && !proposed
+                      ? "Continuar"
+                      : nested
+                        ? "Listo"
+                        : target
+                          ? "Guardar respuesta"
+                          : "Guardar consulta"}
           </button>
-          {!target && !nested && !asking && (
-            <button className="outline again" value="otra">
-              Guardar y cargar otra
-            </button>
-          )}
+          {!target &&
+            !nested &&
+            (!asking || (!!proposed && !split.length && !incompleteChat)) && (
+              <button className="outline again" value="otra">
+                Guardar y cargar otra
+              </button>
+            )}
         </div>
       </div>
     </form>

@@ -8,6 +8,7 @@ import {
   hit,
   local,
   minute,
+  newId,
   precedes,
   roles,
   type Case,
@@ -19,6 +20,8 @@ import {
 export type Hint = { said: string; options: string[]; about: boolean };
 /** La hora no se leyó con seguridad en una captura. */
 export const unseen = "la hora de la captura";
+/** El pedido empezó antes de lo que muestra la conversación traída. */
+export const earlierThan = "el primer pedido";
 export type TimeDraft = {
   day: string;
   time: string;
@@ -45,6 +48,8 @@ export type Draft = {
   // null mientras el texto no se haya interpretado.
   notes: string[] | null;
   how?: How;
+  /** Lo que se dijo, para revisar una lista. Vive en memoria: no se guarda. */
+  said?: string[];
 };
 export type Problem = { name: string; text: string };
 
@@ -235,6 +240,11 @@ export function needsSameMinute(d: Draft, target?: Case) {
   );
 }
 
+export const nextId = (cases: Case[]) =>
+  "AS-" +
+  String(
+    Math.max(0, ...cases.map((x) => Number(x.id.slice(3)) || 0)) + 1,
+  ).padStart(3, "0");
 /** Única operación de registro: abre una ficha o agrega el hecho a la existente. */
 export function record(
   d: Draft,
@@ -259,9 +269,9 @@ export function record(
     });
   if (target) return { ...target, events };
   if (d.doubt) events.push(hit("Revisión", clock(), role, d.doubt));
-  const last = Math.max(0, ...cases.map((x) => Number(x.id.slice(3))));
   return {
-    id: "AS-" + String(last + 1).padStart(3, "0"),
+    id: nextId(cases),
+    uid: newId(),
     owner: role,
     op: d.op,
     type: d.type,
@@ -318,6 +328,28 @@ export function readMode(): Mode {
 export function keepMode(mode: Mode) {
   try {
     localStorage.setItem(modeStore, mode);
+  } catch {
+    /* Modo sin persistencia */
+  }
+}
+
+/** Preferencias de este teléfono. Nunca se envían con los datos. */
+const own = "app-sim.preferencias.v1";
+type Preferences = {
+  role?: string;
+  /** Cómo figura quien usa este teléfono en sus propios chats. */
+  name?: string;
+};
+export function preferences(): Preferences {
+  try {
+    return JSON.parse(localStorage.getItem(own) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+export function prefer(patch: Preferences) {
+  try {
+    localStorage.setItem(own, JSON.stringify({ ...preferences(), ...patch }));
   } catch {
     /* Modo sin persistencia */
   }

@@ -10,6 +10,7 @@ export const operations = [
   "Alquiler",
   "Venta",
   "Alquiler temporario",
+  "Tasación",
   "Varias",
   "Sin determinar",
 ];
@@ -124,7 +125,8 @@ export type Hit = Moment & {
     | "Cierre"
     | "Revisión"
     | "Aclaración"
-    | "Corrección";
+    | "Corrección"
+    | "Control";
   saved: number;
   by: string;
   detail: string;
@@ -139,6 +141,8 @@ export type Hit = Moment & {
 export type Change = { field: string; before: string; after: string };
 export type Case = {
   id: string;
+  /** Identidad entre teléfonos. El código AS se repite en cada uno. */
+  uid?: string;
   owner: string;
   type: string;
   zone: string;
@@ -150,7 +154,33 @@ export type Case = {
   /** Código de la ficha principal cuando se verificó que es el mismo pedido. */
   same?: string;
 };
-export type State = { cases: Case[]; days: Record<string, string> };
+/** Qué pudo revisar cada cuenta en un día y cuántas consultas contó aparte. */
+export type Day = {
+  review: "todo" | "parte" | "no" | "ausente";
+  count?: number;
+  saved: number;
+};
+/** Los cierres anteriores eran un texto. */
+export type State = { cases: Case[]; days: Record<string, Day | string> };
+export function readDay(d?: Day | string): Day | undefined {
+  if (typeof d !== "string") return d;
+  return {
+    review: d.startsWith("Revisé")
+      ? "todo"
+      : d.includes("parcial")
+        ? "parte"
+        : "no",
+    ...(d.includes("cero") ? { count: 0 } : {}),
+    saved: 0,
+  };
+}
+/** Consultas que esta cuenta recibió ese día. Las unidas no suman. */
+export const arrivedOn = (cases: Case[], role: string, day: string) =>
+  cases.filter(
+    (c) => !c.same && c.events[0].by === role && dayOf(c.events[0]) === day,
+  );
+export const newId = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 export const hit = (
   kind: Hit["kind"],
   at: number | Moment,
@@ -163,6 +193,8 @@ export const hit = (
   detail,
   saved: Date.now(),
 });
+/** Las fichas anteriores no tienen uno: siempre sale igual de sus datos. */
+export const oldId = (c: Case) => c.id + "-" + c.events[0].saved.toString(36);
 export const answer = (c: Case) =>
   c.events.find((e) => e.kind === "H2" && !e.void);
 /** Orden de los hechos. Sin hora, compara días y respeta el orden de carga. */
@@ -194,7 +226,7 @@ export function situation(c: Case): Situation {
       : "respondida";
 }
 export const situationText: Record<Situation, string> = {
-  responder: "Por responder",
+  responder: "Sin respuesta",
   toca: "Te toca a vos",
   espera: "Esperando al interesado",
   respondida: "Respondida",
@@ -219,7 +251,7 @@ export const involves = (c: Case, role: string) =>
 export const lastMove = (c: Case) =>
   Math.max(
     ...c.events
-      .filter((e) => !e.void && e.kind !== "Corrección")
+      .filter((e) => !e.void && !["Corrección", "Control"].includes(e.kind))
       .map((e) => e.at ?? fromInput(dayOf(e) + "T00:00")),
   );
 
@@ -282,6 +314,7 @@ export function eventName(e: Hit) {
     Revisión: "Para revisar",
     Aclaración: "Revisión completada",
     Corrección: "Datos corregidos",
+    Control: "Seguía sin respuesta",
   }[e.kind];
 }
 export const title = (c: Case) =>
@@ -304,7 +337,7 @@ export function seed(now = clock()): State {
     const at = now - ago * minute;
     const events = [{ ...hit("Arribo", at, owner, channel), saved: at }];
     if (doubt) events.push({ ...hit("Revisión", at, owner, doubt), saved: at });
-    return { id, owner, type, zone, op, events, doubt };
+    return { id, uid: newId(), owner, type, zone, op, events, doubt };
   }
   const resolved = create("AS-047", "Casa", "Tolosa", "Venta", channels[3], 95);
   resolved.events.push({
@@ -368,12 +401,29 @@ export function seed(now = clock()): State {
   };
 }
 export const key = "app-sim.prototipo.v1";
+/** Copia de lo guardado cuando no se pudo leer. Nunca se pisa. */
+export const damaged = "app-sim.prototipo.ilegible";
+export function parse(json: string): State {
+  const db: State = JSON.parse(json);
+  if (!Array.isArray(db.cases)) throw new Error("Registro ilegible");
+  return {
+    days: db.days ?? {},
+    cases: db.cases.map((c) => (c.uid ? c : { ...c, uid: oldId(c) })),
+  };
+}
 export function load(): State {
+  let json: string | null = null;
   try {
-    const json = localStorage.getItem(key);
-    if (json) return JSON.parse(json);
+    json = localStorage.getItem(key);
+    if (json) return parse(json);
   } catch {
-    /* Modo sin persistencia */
+    // Los ejemplos no pueden reemplazar registros que quizás se recuperen.
+    try {
+      if (json && !localStorage.getItem(damaged))
+        localStorage.setItem(damaged, json);
+    } catch {
+      /* Modo sin persistencia */
+    }
   }
   return seed();
 }

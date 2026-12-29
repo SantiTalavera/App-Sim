@@ -41,17 +41,19 @@ test("pase, acuse y H2 con carga posterior", async ({ page }) => {
   await expect(page.locator(".record")).toHaveCount(0);
   await page.getByLabel("Perfil de prueba").selectOption("Asesor R07");
   await page.locator(".record").filter({ hasText: "AS-053" }).click();
-  await expect(page.locator("article")).toContainText("En espera");
-  await button("Registrar atención").click();
+  await expect(page.locator("article")).toContainText(
+    "Sin respuesta registrada",
+  );
+  await button("Ya respondí").click();
   await choose(page, "action", "Información pertinente");
   await page.locator("[name=end]").fill("0959");
-  await button("Guardar atención").click();
+  await button("Guardar respuesta").click();
   await expect(page.getByRole("alert")).toContainText("anterior");
   await page.locator("[name=end]").fill("1001");
-  await button("Guardar atención").click();
+  await button("Guardar respuesta").click();
   await expect(page.getByRole("alert")).toContainText("último pase");
   await page.locator("[name=end]").fill("1025");
-  await button("Guardar atención").click();
+  await button("Guardar respuesta").click();
   await expect(page.locator("article")).toContainText("25 min");
   await expect(page.locator("article")).toContainText("Carga 11:00");
   await expect(page.locator(".event")).toHaveCount(4);
@@ -72,17 +74,19 @@ test("duda, aclaración y cierre", async ({ page }, info) => {
   await page.locator(".save").click();
   await expect(page.locator(".issue")).toContainText("Posible duplicado");
   // La duda es otra dimensión: sigue por responder.
-  await expect(page.locator(".status")).toContainText("En espera");
+  await expect(page.locator(".status")).toContainText(
+    "Sin respuesta registrada",
+  );
   await page.getByText("Revisar duda").click();
   await page.locator(".save").click();
   await expect(page.locator(".issue")).toHaveCount(0);
   await page.getByRole("button", { name: /jornada/i }).click();
-  await page.locator("[name=coverage]").selectOption("Cobertura parcial");
+  await choose(page, "review", "parte");
+  await page.locator("[name=count]").fill("8");
   await page.locator(".save").click();
   await page.getByRole("button", { name: /jornada/i }).click();
-  await expect(page.locator("[name=coverage]")).toHaveValue(
-    "Cobertura parcial",
-  );
+  await expect(page.locator("[name=review][value=parte]")).toBeChecked();
+  await expect(page.locator("[name=count]")).toHaveValue("8");
 });
 test("alta y atención en un paso", async ({ page }) => {
   await page.getByRole("button", { name: /Nueva/ }).click();
@@ -103,18 +107,19 @@ test("alta y atención en un paso", async ({ page }) => {
 });
 test("rechaza un cierre sin pedidos cuando ya hay altas", async ({ page }) => {
   await page.getByRole("button", { name: /jornada/i }).click();
-  await page
-    .locator("[name=coverage]")
-    .selectOption("Revisé todo y hubo cero pedidos");
+  await choose(page, "review", "todo");
   await page.locator(".save").click();
-  await expect(page.getByRole("alert")).toContainText("Ya hay pedidos");
+  await expect(page.getByRole("alert")).toContainText("Falta el número");
+  await page.locator("[name=count]").fill("0");
+  await page.locator(".save").click();
+  await expect(page.getByRole("alert")).toContainText("Ya hay 6 cargadas");
 });
 
 test("H2 sin hora conserva la acción y evita una duración ficticia", async ({
   page,
 }) => {
   await page.locator(".record").first().click();
-  await page.locator("article").getByText("Registrar atención").click();
+  await page.locator("article").getByText("Ya respondí").click();
   await choose(page, "action", "Información pertinente");
   await page.locator("[name=endDateOnly]").check();
   await page.locator(".save").click();
@@ -133,7 +138,7 @@ test("H2 sin hora conserva la acción y evita una duración ficticia", async ({
   await expect(event).toContainText("Hora no visible");
   await expect(event.locator("time")).toHaveText("22/12/2026 · sin hora");
   await expect(event).toContainText("Carga 11:00");
-  await expect(page.locator("article")).not.toContainText("Registrar atención");
+  await expect(page.locator("article")).not.toContainText("Ya respondí");
   await expect(page.locator("article")).not.toContainText("00:00");
 });
 
@@ -158,7 +163,7 @@ test("arribo con fecha sola conserva el día a través de una derivación", asyn
   await page.locator(".save").click();
   await page.getByLabel("Perfil de prueba").selectOption("Asesor R07");
   await page.locator(".record").filter({ hasText: "AS-053" }).click();
-  await page.locator("article").getByText("Registrar atención").click();
+  await page.locator("article").getByText("Ya respondí").click();
   await choose(page, "action", "Gestión concreta");
   await choose(page, "endDay", "hoy");
   await page.locator("[name=end]").fill("0010");
@@ -197,7 +202,9 @@ test("un saludo conserva la espera y la respuesta se completa desde la lista", a
   await choose(page, "action", "Saludo o aviso");
   await page.locator("[name=end]").fill("1003");
   await page.locator(".save").click();
-  await expect(page.locator(".status")).toContainText("En espera");
+  await expect(page.locator(".status")).toContainText(
+    "Sin respuesta registrada",
+  );
   await expect(page.locator(".event")).toHaveCount(2);
   await page.reload();
   await expect(page.locator(".record")).toHaveCount(6);
