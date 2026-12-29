@@ -2,7 +2,7 @@
 
 **¿Cuánto tarda una persona en recibir ayuda después de enviar una consulta inmobiliaria?** App-Sim permite registrar el primer pedido, seguirlo entre la oficina y los asesores y medir el tiempo hasta que alguien empieza a resolverlo.
 
-Proyecto académico de **Simulación de Sistemas**. Este repositorio contiene el instrumento de captura en etapa de prototipo. Funciona en el navegador, usa datos ficticios y permite probar el flujo en una sola pestaña. Todavía no está habilitado para datos reales.
+Proyecto académico de **Simulación de Sistemas**. Este repositorio contiene el instrumento de captura en etapa de prototipo. Funciona en el navegador, usa datos ficticios y permite probar el flujo completo en una sola computadora. Todavía no está habilitado para datos reales.
 
 ## El problema de medición
 
@@ -23,19 +23,50 @@ Los arribos permiten estudiar la demanda y evaluar los tiempos entre pedidos com
 
 [Reproducir el ejemplo paso a paso](docs/08-flujos-de-usuario.md) · [Entender cómo se calcula la demora](docs/02-modelo-conceptual.md)
 
-**Dos formas de carga.** «Con botones» pide pocos toques y la hora en cuatro números (`1015`). «Texto, chat o captura» acepta una frase (`WhatsApp alquiler 1015, respondí 1028`), mensajes copiados de WhatsApp, una captura, varias consultas juntas o celdas de una planilla. Propone la llegada y la primera respuesta en un resumen, y nada se guarda hasta confirmarlo. En la computadora alcanza con `Ctrl+V` sobre la bandeja. Si el chat no corresponde a la ficha abierta, trae dos pedidos o parece una charla personal, lo pregunta. La lectura ocurre en el navegador y no conserva mensajes ni imágenes. El dictado depende del teclado del teléfono.
+## Instalación y ejecución
 
-**Capturas, en etapa experimental.** Necesitan abrir la aplicación con `npm run dev` o `npm run preview`. El archivo suelto `dist/index.html` no puede cargar el lector. Las horas que no se leen con seguridad se preguntan. También se pregunta quién escribió si la imagen no lo muestra, y si un mensaje dudoso ya era una respuesta.
+Necesitás Git, npm y Node.js 22.12 o superior.
 
-**Después de responder.** El cuadro de búsqueda encuentra una consulta por su seña, su código o la hora del primer mensaje (`1012`). También lee novedades, como `el del departamento respondió 1530`, y siempre pide elegir la ficha. El seguimiento es opcional. El lápiz corrige un dato y conserva el valor anterior.
+```sh
+git clone https://github.com/SantiTalavera/App-Sim.git
+cd App-Sim
+npm ci
+npm run dev
+```
 
-**Si falta la hora**, probá «No sé la hora» al registrar el pedido o la atención. La ficha conserva el día y el motivo. Si ambas horas son fiables, vas a ver la demora antes de confirmar. El registro de cero minutos requiere confirmar que ambos hechos ocurrieron en el mismo minuto.
+Abrí en el navegador la dirección que aparece en la terminal, normalmente `http://localhost:5173`. Si ya tenías el repositorio, actualizalo con `git switch main` y `git pull`, y volvé a ejecutar `npm ci`.
 
-**Cierre y datos del estudio.** En **Jornada** cada persona cuenta en sus chats cuántas consultas recibió, y recién después la app lo compara con lo cargado. **Enviar los datos al equipo** arma un archivo sin señas ni mensajes. El equipo puede unir los archivos de varios teléfonos y descargar consultas, hechos y cobertura en CSV. Como no hay servidor, una derivación llega al otro teléfono con un aviso que se copia y se pega.
+## Primera prueba
+
+Alcanza con un navegador y unos minutos. Usá solo datos inventados.
+
+**Perfiles.** El selector de perfil permite ponerse en el lugar de cada persona. **Oficina** recibe y deriva. **Asesor R07** y **Asesor R12** reciben consultas propias y las que les derivan. Cada perfil ve en su bandeja lo que tiene a cargo.
+
+**Listas.** La etiqueta junto a la fecha indica qué lista está en uso. **Ejemplos** trae consultas inventadas y **Práctica** empieza vacía. No se mezclan, y cambiar de lista no borra nada. Lo cargado con versiones previas queda en **Registros anteriores**.
+
+1. **Cargar un chat.** Con el perfil **Oficina**, tocá **Ayuda** (o **?** en el teléfono) y después **Probar con un chat de ejemplo**. Revisá la llegada y la primera respuesta propuestas, y guardá. La consulta queda en **Respondidas**, dentro de la lista **Ejemplos**.
+2. **Empezar una lista vacía.** Tocá la etiqueta **Ejemplos** y elegí **Práctica**. El resto del recorrido se hace ahí.
+3. **Cargar una pendiente.** Tocá **Nueva consulta**, elegí **A mano**, completá los datos e indicá que todavía no le respondieron. Queda en **Sin respuesta**.
+4. **Derivarla.** Abrí esa consulta, tocá **Derivar** y elegí **Asesor R07**. El pase no cuenta como respuesta: la espera sigue corriendo desde la llegada.
+5. **Atenderla.** Cambiá el perfil a **Asesor R07**. Es la misma consulta, con el mismo código. Tocá **Ya respondí** e indicá qué se hizo, por dónde y a qué hora. La consulta pasa a **Respondidas** y su ficha muestra la demora total.
+6. **Seguirla.** En **Respondidas**, tocá **Novedad** para anotar, por ejemplo, que volvió a escribir. Es opcional y no cambia la primera respuesta.
+7. **Corregirla.** Abrí la consulta y tocá el lápiz junto a un dato. El valor anterior queda a la vista.
+8. **Cerrar la jornada.** En **Mi jornada** (**Jornada** en el teléfono) indicá si revisaste tus canales y cuántas consultas nuevas contaste. La app lo compara con lo cargado. Si no coincide, podés guardar igual y la diferencia queda registrada.
+9. **Exportar.** Abrí **Datos del estudio** (en el teléfono, **?** y **Exportar o unir datos**). **Enviar al equipo** genera el archivo para compartir. En **Para quienes hacen el estudio** se unen los archivos de varias personas y se descargan `consultas.csv`, `hechos.csv` y `cobertura.csv`. El [diccionario de datos](docs/05-diccionario-de-datos.md) explica cada columna.
+
+También se puede cargar una frase (`WhatsApp alquiler 1015, respondí 1028`), mensajes copiados de WhatsApp Web, una captura o varias consultas juntas. La app propone los datos, pregunta lo dudoso y no guarda nada hasta que se confirma. La lectura ocurre en el navegador, sin conservar mensajes ni imágenes. Los [flujos de usuario](docs/08-flujos-de-usuario.md) cubren los demás casos.
+
+## Limitaciones actuales
+
+- **Los datos viven en un solo navegador.** Se guardan en `localStorage`. Otro navegador, otro dispositivo u otra dirección local empiezan con sus propias listas. Borrar los datos del sitio elimina lo cargado, así que conviene exportar antes. En iPhone conviene instalar la app en la pantalla de inicio, porque Safari puede borrar los datos de un sitio sin uso.
+- **No hay sincronización.** Entre dos dispositivos, una derivación se pasa con **Avisarle**, que genera un aviso para copiar y pegar. Los registros se juntan uniendo archivos. Si dos personas cargan el mismo pedido por separado, quedan dos fichas.
+- **Los perfiles no son cuentas.** Cualquiera con acceso al navegador puede cambiar de perfil.
+- **La lectura de capturas es experimental.** Funciona con `npm run dev` o `npm run preview`, no con el archivo `dist/index.html` abierto directamente. Conviene revisar siempre las horas propuestas.
+- **Falta probarla en teléfonos físicos** y medir el esfuerzo de carga. Antes del piloto también hacen falta el almacenamiento compartido y los permisos. Por eso todavía no se usan datos reales.
 
 ## Arquitectura
 
-La interfaz usa **React y TypeScript**. Vite genera un HTML autónomo con estilos, iconos y fuentes. Los ejemplos se guardan en `localStorage` cuando está disponible. El selector de perfiles simula las bandejas. Cualquier persona con acceso al navegador puede cambiar de perfil. Dos dispositivos no comparten registros: se pasan avisos de derivación y archivos cuando una persona los envía. En iPhone conviene instalar la app en la pantalla de inicio, porque Safari puede borrar los datos de un sitio sin uso.
+La interfaz usa **React y TypeScript**. Vite genera un HTML autónomo con estilos, iconos y fuentes. El lector de capturas se sirve aparte desde la misma aplicación y corre en el navegador. No hay servidor ni servicios externos. El detalle está en [07 · Arquitectura](docs/07-arquitectura.md).
 
 ## Documentación
 
@@ -52,17 +83,6 @@ La interfaz usa **React y TypeScript**. Vite genera un HTML autónomo con estilo
 | ¿Cómo se verifica el instrumento antes del piloto? | [09 · Validación](docs/09-validacion.md) |
 | ¿Por qué construir una aplicación web? | [ADR-001 · Elección del instrumento](docs/adr/001-aplicacion-web.md) |
 
-## Instalación y ejecución
-
-Con Node.js 22.12 o superior y npm, ejecutá lo siguiente y abrí la dirección local que informa Vite.
-
-```sh
-git clone https://github.com/SantiTalavera/App-Sim.git
-cd App-Sim
-npm ci
-npm run dev
-```
-
 ## Pruebas automatizadas
 
 Las pruebas de Playwright abren el archivo compilado. Volvé a compilar después de modificar el código. Instalá Chromium una vez o indicá la ruta de un ejecutable compatible con la variable `CHROMIUM_PATH`.
@@ -73,10 +93,8 @@ npx playwright install chromium
 npm test
 ```
 
-También podés abrir `dist/index.html` directamente para probar la interfaz. Usá la misma pestaña al cambiar de perfil. El almacenamiento local puede variar entre navegadores y formas de apertura.
+También podés abrir `dist/index.html` directamente para probar la interfaz.
 
-## Estado y próximos pasos
+## Contribuir
 
-El prototipo D02 permite ensayar el registro, la derivación, la primera atención, el seguimiento opcional, las correcciones, la revisión, el cierre diario y la exportación por archivos. Sigue pendiente probar el flujo en teléfonos físicos, medir el esfuerzo de carga e implementar el almacenamiento compartido y los permisos antes del piloto. Para empezar un ensayo sin ejemplos, elegí **Cómo probar**, **Reiniciar demo** y **Empezar con la lista vacía**.
-
-**Al contribuir**, actualizá la documentación correspondiente junto con los cambios de comportamiento o arquitectura. Registrá las decisiones relevantes en [docs/adr](docs/adr/). Usá solo ejemplos ficticios. Mantené fuera del repositorio las exportaciones, conversaciones, capturas de terceros y credenciales.
+Actualizá la documentación correspondiente junto con los cambios de comportamiento o arquitectura. Registrá las decisiones relevantes en [docs/adr](docs/adr/). Usá solo ejemplos ficticios. Mantené fuera del repositorio las exportaciones, conversaciones, capturas de terceros y credenciales.

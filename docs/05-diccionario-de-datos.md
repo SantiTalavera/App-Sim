@@ -78,9 +78,12 @@ Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. 
 | `Hit.kind = "Acuse"` | Primera comunicación humana que no resuelve (H1). Surge del aviso al derivar o de elegir «Solo saludar o avisar». Mantiene abierta la espera. |
 | `Case.doubt` | Motivo de revisión. El filtro de bandeja no equivale al estado estadístico de observación. |
 | `Hit.kind = "Control"` | Alguien comprobó a esa hora que seguía sin respuesta (`ultimo_control`). No detiene la espera. |
-| `State.days` | Cierre por perfil y día: `review` (todo, parte, no pudo, no atendió), `count` contado en los chats y `saved`. Los cierres anteriores se leen sin conteo. Falta desagregar por canal y tramo. |
+| `State.days` | Cierre por perfil y día: `review` (todo, parte, no pudo, no trabajó), `count` contado en los chats, `loaded` cargadas en ese momento, `saved` y `before` con los cierres que reemplazó. «No atendió» es de versiones anteriores y no aclaraba si trabajó. Falta desagregar por canal y tramo. |
 | `Case.ref` | Seña opcional para reconocer la ficha, por ejemplo «2 amb. con balcón». Se rechaza lo que parece un teléfono o un mail. No detecta nombres. Se excluye de los archivos del estudio. Sí viaja en el aviso de derivación, que una persona envía a quien recibe la consulta. |
 | `Case.same` | Código de la ficha principal si se verificó que es el mismo pedido (`id_principal`). La ficha unida se conserva y no aporta un arribo. |
+| `Case.origin` | Lista de la que salió: `ejemplos`, `practica` o `desconocido`. Los registros y archivos anteriores no lo decían y quedan como desconocidos. |
+| `Case.issues` | Contradicciones encontradas al unir archivos, con cada versión. Se vacía al resolverlas. |
+| `Hit.main` | En una aclaración, `uid` de la ficha principal. Vacío si se decidió que no era la misma. |
 | `Hit.kind = "Novedad"` | Hito opcional: el interesado escribió, se le respondió, visita coordinada, se espera al interesado o queda por contactarlo. |
 | `Hit.kind = "Cierre"` | Resultado general elegido por una persona. Una novedad posterior reabre la ficha. |
 | `Hit.kind = "Corrección"` | Registro de una rectificación. `of` indica la posición del hecho y `changes` guarda campo, valor anterior y nuevo. `saved` es cuándo, `by` quién y `detail` el motivo. No es un hecho de la atención. |
@@ -94,10 +97,14 @@ Cada ficha principal representa un episodio. Cada evento pertenece a una ficha. 
 
 | Archivo | Una fila por | Para qué sirve |
 | --- | --- | --- |
-| `consultas.csv` | Consulta no unida a otra | Llegada, estado, demora, cota, derivaciones y precisión de cada hora. |
+| `consultas.csv` | Consulta no unida a otra | Llegada, estado, demora, cota, derivaciones y precisión de cada hora. Usar primero las filas con `revisar` vacío. |
 | `hechos.csv` | Hecho, incluidos los anulados y las correcciones | Reconstruir y auditar una ficha. |
-| `cobertura.csv` | Cuenta y día | Contadas, cargadas y faltantes. Distingue «sin cierre» de «cero». |
+| `cobertura.csv` | Cuenta y día | Contadas, cargadas al cerrar y cargadas ahora, con su diferencia. Distingue «sin cierre» de «cero». |
 
-`estado` separa respuesta con hora, respuesta sin hora confiable, sin respuesta comprobada (la única con `cota_min`), sin respuesta registrada, seguimiento perdido, desistió, se decidió no atender y terminada sin respuesta. `entre_arribos_min` no se exporta: solo tiene sentido en tramos con cobertura continua, y eso se decide al analizar. `fuera_de_horario` usa lunes a viernes de 9 a 17 como referencia y no describe la disponibilidad de nadie.
+El nombre de cada archivo empieza con la lista de origen, y la columna `origen` la repite por fila. `episodio` es el identificador único: `codigo` se repite entre teléfonos.
+
+**Cambios de formato.** `consultas.csv` suma `origen`, `respuestas_posibles`, `demoras_posibles` y `revisar`. Si hay dos horas de respuesta en disputa, `respuesta` y `demora_min` salen vacías y las candidatas quedan en las columnas nuevas. Si lo que se discute es la llegada, también queda vacía y `revisar` muestra las dos horas. En `cobertura.csv`, `diferencia` (cargadas menos contadas) reemplaza a `faltan`, con `cargadas_al_cerrar`, `diferencia_al_cerrar`, `situacion`, `cierres` y `contadas_antes`. La app sigue abriendo los archivos del formato anterior.
+
+`estado` separa respuestas en conflicto, respuesta con hora, respuesta sin hora confiable, sin respuesta comprobada (la única con `cota_min`), sin respuesta registrada, seguimiento perdido, desistió, se decidió no atender y terminada sin respuesta. `entre_arribos_min` no se exporta: solo tiene sentido en tramos con cobertura continua, y eso se decide al analizar. `fuera_de_horario` usa lunes a viernes de 9 a 17 como referencia y no describe la disponibilidad de nadie.
 
 [Ver requisitos y alcance →](06-requerimientos.md)

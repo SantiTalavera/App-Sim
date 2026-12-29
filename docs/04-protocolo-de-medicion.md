@@ -38,7 +38,7 @@ El horario habitual de una persona, su disponibilidad efectiva y el período que
 
 Por ejemplo, si un pedido llegó el domingo a las 22:00 y se verificó la ausencia de H2 hasta el miércoles a las 00:00, la cota es 50 horas. Registrar 50 horas como si fueran una respuesta observada sesgaría la medición.
 
-**Conteo independiente.** En el cierre, cada titular cuenta primero en sus canales y recién después ve cuántas consultas cargó. La diferencia estima omisiones de esa cuenta y ese día, no de toda la inmobiliaria. Un día sin cierre no equivale a cero. Si quien cuenta es quien cargó, puede repetir el mismo olvido, por lo que sigue haciendo falta la revisión de otra persona en franjas elegidas de antemano.
+**Conteo independiente.** En el cierre, cada titular cuenta primero en sus canales y recién después ve cuántas consultas cargó. La diferencia pide una revisión y no prueba una omisión: puede haber una repetida, una de otro día o un error al contar. Quedan guardados el número declarado, lo cargado en ese momento y los cierres corregidos. Las consultas derivadas las cuenta quien las recibió primero. El resultado vale para esa cuenta y ese día, no para toda la inmobiliaria. Un día sin cierre no equivale a cero. Si quien cuenta es quien cargó, puede repetir el mismo olvido, por lo que sigue haciendo falta la revisión de otra persona en franjas elegidas de antemano.
 
 **Pendientes.** «Me fijé y sigue así» agrega un control con su hora. Solo ese control permite calcular una cota. Una ficha que nadie volvió a mirar queda como «sin respuesta registrada».
 

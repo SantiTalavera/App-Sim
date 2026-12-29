@@ -13,10 +13,12 @@ Seguí las [instrucciones de instalación y pruebas](../README.md). La [configur
 | Pase, acuse y H2 con carga posterior | Ausencia en la bandeja de otro perfil, espera abierta tras H1, rechazo de las 09:59 y de las 10:01 para el receptor del pase de las 10:02, demora de 25 min, cuatro eventos y recuperación al recargar | RF01–RF03 |
 | Duda, aclaración y cierre | Marca de duplicado, retiro de la marca y conservación del cierre parcial | RF04–RF05 |
 | Alta y atención en un paso | Rechazo de un alta sin hora, dos eventos y confirmación obligatoria para registrar cero minutos | RF01, RF03 |
-| Cierre incompatible | Rechazo de un conteo menor que lo cargado | RF05 |
+| Cierre con diferencia | Se guarda un conteo menor que lo cargado. Una carga posterior no cambia lo declarado y el cierre corregido conserva el anterior | RF05 |
 | Conteo y controles | Días anteriores, faltantes y comprobación de pendientes | RF05, RF06 |
 | Chat ajeno, dos pedidos y charla personal | Un chat de otra consulta no se suma a la ficha abierta. Dos pedidos dan 15 y 23 min. Una charla no obliga a cargar nada | RF11 |
-| Unión, exportación y aviso | Una consulta derivada entre teléfonos cuenta una vez y mide 25 min. El archivo no lleva señas y repetirlo no duplica | RF07, RF08 |
+| Unión, exportación y aviso | Una consulta derivada entre teléfonos cuenta una vez y mide 25 min. El archivo no lleva señas y repetirlo no duplica. Separar después de unir vale en cualquier orden. Dos horas de respuesta no producen demora hasta elegir una. Los ejemplos no se unen con otros | RF07, RF08 |
+| Dos personas a la misma hora | Dos pedidos de las 09:16 son dos consultas sin aviso. Repetir el mismo chat se reconoce y no agrega nada | RF06, RF09 |
+| Hora ilegible | Se pide solo esa hora frente al recorte. Una imagen rota no descarta la otra y ninguna se guarda | RF11 |
 | Registro ilegible | Se conserva una copia antes de empezar de nuevo | RN02 |
 | Atención sin hora | Exige motivo, conserva H2 y su día al recargar y omite la duración | RF03, RF06 |
 | Arribo sin hora con pase | Rechaza una fecha futura, conserva el día original y no inventa una demora | RF01–RF03, RF06 |
@@ -30,13 +32,13 @@ Seguí las [instrucciones de instalación y pruebas](../README.md). La [configur
 | Consultas parecidas y cambio de canal | Se distinguen por hora o seña. Se continúa o se une sin sumar arribos | RF06, RF09 |
 | Correcciones | De 25 a 30 min con valor anterior, H2 que pasa a saludo y anulación visible | RF04 |
 | Novedad en una frase | Conserva H2, pide las horas que faltan y no cambia nada antes de elegir ficha | RF10 |
-| Datos anteriores | Registros y borradores previos se abren sin cambios | RN02 |
+| Datos anteriores | Registros y borradores previos se abren sin cambios, en su propia lista | RN02 |
 | Lectura de frases | Horas, días, canales y acciones. Importes ignorados y ambigüedades vacías | RF01, RF03 |
 | Chat, lote y planilla | Un chat propone 18 min sin conservar mensajes y continúa una ficha existente. Solo se guardan las marcadas. Una fila del CRM entra sin marcar | RF11 |
 | Hora aproximada | Se confirma con un toque y no produce duración | RF06, RF11 |
 | Captura y contenido compartido | Lee capturas inventadas sin pedidos a otros servidores, con cualquier color de burbuja. Sin dos columnas pide confirmar quién escribió. No da por pendiente lo que no se ve. Recibe texto compartido y abre sin conexión | RF11 |
 
-**Resultado del ensayo de D02.** Pasaron las 168 ejecuciones: 84 pruebas en dos tamaños de ventana.
+**Resultado del ensayo de D02.** Pasaron las 176 ejecuciones: 88 pruebas en dos tamaños de ventana.
 
 **Lectura de capturas.** Se midió con 118 capturas inventadas: Android, iPhone y Web, modo claro y oscuro, burbujas de otros colores, fondos dibujados o con foto, letra grande y chica, JPEG, recortes, citas, fotos y audios. De 705 mensajes, 664 horas se leyeron exactas, 39 quedaron para confirmar, 2 mensajes con foto no se identificaron y ninguna hora incorrecta se dio por segura. En 70 de esas capturas se midió también la propuesta de llegada y respuesta: 60 correctas, 10 con una pregunta y ninguna errónea sin avisar. La versión anterior erraba 37 sin avisar. Las capturas las generó el mismo equipo que ajustó el lector. No es una estimación para teléfonos reales: falta ensayarlo con capturas ficticias tomadas en ellos.
 
@@ -45,6 +47,8 @@ Seguí las [instrucciones de instalación y pruebas](../README.md). La [configur
 **Quién consulta, dos pedidos y mensajes ajenos.** Un quinto grupo de 12 conversaciones se escribió con las reglas cerradas y se midió una vez: 10 dieron lo esperado. Las otras dos, el reclamo de un inquilino y el mensaje de un proveedor, se proponían como consulta sin preguntar. Ahora se preguntan. Son pocos casos inventados y no estiman la precisión con chats reales.
 
 Falta probar teléfonos físicos, sesiones independientes y redes inestables.
+
+**Negaciones y suposiciones.** Dos grupos de respuestas como «todavía no me confirmaron» se midieron una vez antes de corregir. En el primero (20) salieron bien 11, con 6 respuestas falsas sin avisar. En el segundo (16), 11, con 2 sin avisar. Se corrigieron las causas, pero siempre habrá frases nuevas: la cita queda a la vista antes de guardar.
 
 ## Pruebas pendientes antes de usar datos reales
 
