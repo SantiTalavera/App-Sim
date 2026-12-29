@@ -16,9 +16,11 @@ import {
   type Pick,
 } from "./chat";
 import { Choices } from "./Choices";
-import { preferences, today, yesterday } from "./draft";
+import { tidy, today, validTime, yesterday } from "./draft";
 import { answer, local, type Case } from "./model";
+import { Shot } from "./Shot";
 import type { Act } from "./speech";
+import { preferences } from "./store";
 
 type Props = {
   chat: Chat;
@@ -26,6 +28,8 @@ type Props = {
   /** Se informa cada cambio: el botón principal vive en el formulario. */
   change: (chat: Chat, pick: Pick, mine?: string) => void;
   discard: () => void;
+  /** Pasar a la ficha completa, si ya hay algo propuesto. */
+  edit?: () => void;
   /** Lo que se va a guardar, entre las dudas y la conversación. */
   children?: ReactNode;
 };
@@ -42,12 +46,20 @@ const plainly: Partial<Record<Act, string>> = {
   disculpa: "disculpa",
   promesa: "aviso",
   presentación: "presentación",
+  "no sabe": "todavía no sabe",
 };
 const timeText = (m: Message) =>
   m.time || (m.maybe?.length ? m.maybe.join(" o ") + "?" : "sin hora");
 
 /** Los mensajes leídos, con la llegada y la respuesta propuestas a la vista. */
-export function Messages({ chat, target, change, discard, children }: Props) {
+export function Messages({
+  chat,
+  target,
+  change,
+  discard,
+  edit,
+  children,
+}: Props) {
   const people = [...new Set(chat.messages.map((m) => m.who))];
   const guess = whoIsWho(chat.messages, preferences().name);
   const [clients, setClients] = useState(guess.clients);
@@ -61,9 +73,22 @@ export function Messages({ chat, target, change, discard, children }: Props) {
   const [apart, setApart] = useState<"" | "sí" | "no">("");
   const [last, setLast] = useState(-1);
   const [all, showAll] = useState(false);
+  /** Horas que la persona leyó de la captura. Vacía: tampoco se ve. */
+  const [seenAt, setSeenAt] = useState<Record<number, string>>({});
+  const [typed, type] = useState("");
+  const [original, showOriginal] = useState(false);
 
   const shot = chat.how === "captura";
-  const messages = assign(dated(chat.messages, base), clients, flip);
+  const messages = assign(
+    dated(
+      chat.messages.map((m, i) =>
+        i in seenAt ? { ...m, time: seenAt[i], lost: !seenAt[i] } : m,
+      ),
+      base,
+    ),
+    clients,
+    flip,
+  );
   const pending = !!target && !answer(target);
   const read: Pick =
     chosen ??
@@ -96,6 +121,18 @@ export function Messages({ chat, target, change, discard, children }: Props) {
     known && doubtful < 0 && !early && (!target || pending)
       ? others(messages, { ...found, arrival: from })
       : [];
+  const asked = doubtful >= 0 || early || (more.length > 0 && !apart);
+  // Solo importan las horas de la llegada y de la respuesta.
+  const timeless =
+    known && !asked
+      ? [target && pending ? -1 : found.arrival, found.reply].find(
+          (i) =>
+            i >= 0 &&
+            !messages[i].time &&
+            !messages[i].lost &&
+            !(i === found.arrival && first === "antes"),
+        )
+      : undefined;
   const pick: Pick = {
     ...found,
     ...(first === "antes" ? { earlier: true } : {}),
@@ -105,7 +142,7 @@ export function Messages({ chat, target, change, discard, children }: Props) {
       ? shot
         ? "Primero confirmá quién escribió cada mensaje."
         : "Primero elegí quién consulta."
-      : doubtful >= 0 || early || (more.length > 0 && !apart)
+      : asked || timeless !== undefined
         ? "Falta que contestes la pregunta de arriba."
         : undefined,
   };
@@ -118,8 +155,12 @@ export function Messages({ chat, target, change, discard, children }: Props) {
           ? people.find((p) => !clients.includes(p))
           : undefined,
       ),
-    [clients, flip, known, base, chosen, skip, first, apart, chat],
+    [clients, flip, known, base, chosen, skip, first, apart, seenAt, chat],
   );
+  function setTime(i: number, time: string) {
+    setSeenAt({ ...seenAt, [i]: time });
+    type("");
+  }
   function restart() {
     choose(undefined);
     setSkip([]);
@@ -156,7 +197,6 @@ export function Messages({ chat, target, change, discard, children }: Props) {
     .filter(({ i }) => all || (i >= start && i < start + visible));
   const arrivalName = target ? "Escribió" : "Llegada";
   const replyName = target && !pending ? "Respondimos" : "Primera respuesta";
-  const tiny = shot && chat.messages.filter((m) => !m.time).length > 2;
   const quote = (i: number) => (
     <blockquote key={i}>
       {messages[i].text || "Mensaje sin texto"}
@@ -170,18 +210,25 @@ export function Messages({ chat, target, change, discard, children }: Props) {
   return (
     <div className="messages">
       {shot && (
-        <p className="note">
-          Compará con tu captura: la imagen ya se descartó.
-          {tiny &&
-            " Varias horas se ven muy chicas. Desde la computadora conviene copiar los mensajes y pegarlos."}
-        </p>
+        <>
+          {!!chat.failed && (
+            <p className="note">
+              {chat.failed === 1
+                ? "No pude abrir una de las capturas."
+                : "No pude abrir " + chat.failed + " capturas."}{" "}
+              Lo demás está leído.
+            </p>
+          )}
+          {original &&
+            chat.images?.map((image, i) => <Shot key={i} image={image} />)}
+        </>
       )}
       {(!known || open) &&
         people.length === 2 &&
         !chat.messages.some((m) => m.unsure) && (
           <Choices
             name="client"
-            label="¿Quién consulta?"
+            label="¿Quién hace la consulta?"
             showLabel
             value={known ? (clients[0] ?? "") : ""}
             options={people.map((p) => [p, side[p] ?? p])}
@@ -212,8 +259,12 @@ export function Messages({ chat, target, change, discard, children }: Props) {
         />
       )}
       {(!known || open) && people.length > 2 && !shot && (
-        <div className="choices" role="group" aria-label="¿Quiénes consultan?">
-          <span className="caption">¿Quiénes consultan?</span>
+        <div
+          className="choices"
+          role="group"
+          aria-label="¿Quiénes hacen la consulta?"
+        >
+          <span className="caption">¿Quiénes hacen la consulta?</span>
           {people.map((p) => (
             <label key={p}>
               <input
@@ -372,6 +423,60 @@ export function Messages({ chat, target, change, discard, children }: Props) {
           </div>
         </div>
       )}
+      {timeless !== undefined && (
+        <div className="question" role="group" aria-label="Hora dudosa">
+          <p>
+            <b>
+              {timeless === found.arrival
+                ? target
+                  ? "¿A qué hora escribió?"
+                  : "¿A qué hora llegó este mensaje?"
+                : "¿A qué hora se respondió?"}
+            </b>{" "}
+            No pude leerla bien.
+          </p>
+          {chat.images && messages[timeless].spot ? (
+            <Shot
+              image={chat.images[messages[timeless].spot.shot]}
+              spot={messages[timeless].spot}
+            />
+          ) : (
+            quote(timeless)
+          )}
+          <div>
+            {messages[timeless].maybe?.map((time) => (
+              <button
+                type="button"
+                key={time}
+                onClick={() => setTime(timeless, time)}
+              >
+                {time}
+              </button>
+            ))}
+            <input
+              name="seenAt"
+              inputMode="numeric"
+              autoComplete="off"
+              aria-label="Escribir la hora, 4 números"
+              placeholder="hh:mm"
+              value={typed}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^\d:.]/g, "").slice(0, 5);
+                const time = tidy(raw);
+                if (raw.length > 3 && time.length === 5 && validTime(time))
+                  setTime(timeless, time);
+                else type(raw);
+              }}
+            />
+            <button type="button" onClick={() => setTime(timeless, "")}>
+              No se ve
+            </button>
+          </div>
+          {typed.length > 3 && (
+            <p className="error">Esa hora no existe. Van 4 números.</p>
+          )}
+        </div>
+      )}
       {known && !target && found.arrival < 0 && (
         <div className="question" role="status">
           <p>
@@ -382,16 +487,40 @@ export function Messages({ chat, target, change, discard, children }: Props) {
         </div>
       )}
       {!pick.ask && children}
-      {!open && (
-        <button type="button" className="more" onClick={() => see(true)}>
-          Ver la conversación o corregir
+      <div className="links">
+        {!open && (
+          <button type="button" className="more" onClick={() => see(true)}>
+            Ver mensajes
+          </button>
+        )}
+        {!!chat.images?.length && (
+          <button
+            type="button"
+            className="more"
+            aria-expanded={original}
+            onClick={() => showOriginal(!original)}
+          >
+            {original
+              ? "Ocultar captura"
+              : chat.images.length > 1
+                ? "Ver capturas"
+                : "Ver captura"}
+          </button>
+        )}
+        {edit && (
+          <button type="button" className="more" onClick={edit}>
+            Editar todo
+          </button>
+        )}
+        <button type="button" className="more" onClick={discard}>
+          Usar otro chat
         </button>
-      )}
+      </div>
       {open && known && (
         <p className="help">
           {pending
-            ? "Tocá el mensaje con la primera respuesta concreta."
-            : "Tocá un mensaje para cambiar lo que propuse."}
+            ? "Tocá el mensaje con la primera respuesta."
+            : "Tocá un mensaje para cambiar la llegada o la respuesta."}
         </p>
       )}
       {open && !all && shown.length < messages.length && (
@@ -448,9 +577,6 @@ export function Messages({ chat, target, change, discard, children }: Props) {
           })}
         </div>
       )}
-      <button type="button" className="more" onClick={discard}>
-        Traer otra conversación
-      </button>
     </div>
   );
 }

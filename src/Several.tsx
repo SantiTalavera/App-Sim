@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Check, X } from "lucide-react";
-import { actionOptions, Capture, channelOptions } from "./Capture";
+import { Capture } from "./Capture";
 import { Choices } from "./Choices";
-import { asMoment, greeting, moments, problems, type Draft } from "./draft";
+import { greeting, moments, problems, type Draft } from "./draft";
 import { similar } from "./find";
-import { clock, duration, minute, when, type Case } from "./model";
+import { actionOptions, channelName, channelOptions } from "./labels";
+import { clock, duration, when, type Case } from "./model";
 
 const unset = "Sin determinar";
 type Props = {
@@ -32,24 +33,11 @@ export function Several({
   close,
 }: Props) {
   const table = drafts[0]?.how === "tabla";
-  // Misma hora sin canal conocido también merece una mirada.
-  const twin = (d: Draft): Case | undefined => {
-    const { at } = asMoment(d.start);
-    return (
-      similar(d, cases)[0] ??
-      cases.find((c) => {
-        const first = c.events[0];
-        return (
-          !d.channel &&
-          !c.same &&
-          at !== null &&
-          first.at !== null &&
-          Math.abs(first.at - at) <= 2 * minute
-        );
-      })
-    );
-  };
+  const twin = (d: Draft) => similar(d, cases, d.apart);
+  // Dos chats distintos a la misma hora son dos personas, no una repetida.
   const repeats = (d: Draft, i: number, all: Draft[]) =>
+    d.how !== "chat" &&
+    d.how !== "captura" &&
     all.findIndex(
       (o) =>
         !!o.start.time &&
@@ -57,7 +45,8 @@ export function Several({
         o.start.day === d.start.day &&
         o.op === d.op &&
         o.type === d.type,
-    ) !== i && !!d.start.time;
+    ) !== i &&
+    !!d.start.time;
   // Sin decisión de la persona, `on` se deduce con los datos vigentes.
   const [rows, setRows] = useState<{ d: Draft; on?: boolean }[]>(() =>
     drafts.map((d) => ({ d })),
@@ -84,7 +73,7 @@ export function Several({
   // Una señal del CRM no es un pedido hasta que alguien lo verifica.
   const chosen = ({ d, on }: (typeof rows)[0], i: number) =>
     !problems(d, role).length &&
-    (on ?? (!table && !twin(d) && !repeats(d, i, all)));
+    (on ?? (!table && !twin(d).same && !repeats(d, i, all)));
   const ready = rows.filter(chosen);
   const missing = rows.some((r) => !r.d.channel);
   return (
@@ -133,7 +122,7 @@ export function Several({
         const { d } = row;
         const on = chosen(row, i);
         const left = problems(d, role);
-        const same = twin(d);
+        const { same, maybe } = twin(d);
         const { start, end } = moments(d);
         const known = start.at === null || Number.isFinite(start.at);
         const wait = duration(start, end);
@@ -168,7 +157,7 @@ export function Several({
                           ? "Respondida en " + wait
                           : "Respondida"
                       : "Falta saber si respondieron"}
-                  {d.channel && " · " + d.channel}
+                  {d.channel && " · " + channelName(d.channel)}
                 </small>
               </span>
             </label>
@@ -177,8 +166,15 @@ export function Several({
             ))}
             {same && (
               <p className="help">
-                Se parece a {same.id}, de {when(same.events[0], clock())}.{" "}
-                {!on && " No la marqué por las dudas."}
+                Parece la misma que {same.id}, de{" "}
+                {when(same.events[0], clock())}.
+                {!on && " Marcala solo si es otra."}
+              </p>
+            )}
+            {!same && maybe.length > 0 && (
+              <p className="help">
+                Llegó casi a la misma hora que {maybe[0].id}. Fijate que no sea
+                la misma.
               </p>
             )}
             {!same && repeats(d, i, all) && (
@@ -221,7 +217,7 @@ export function Several({
         );
       })}
       <div className="bar">
-        <p className="estimate">Las que no marques no se guardan.</p>
+        <p className="estimate">Solo se guardan las marcadas.</p>
         <button className="primary save" disabled={!ready.length}>
           <Check />
           {ready.length

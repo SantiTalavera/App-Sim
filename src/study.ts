@@ -1,5 +1,5 @@
-// Lo que sale del teléfono para el estudio: hechos, horas y cobertura.
-// Nunca la seña ni nada que la persona haya escrito con sus palabras.
+// Tablas del estudio: consultas, hechos y cobertura. Nunca la seña ni nada que
+// la persona haya escrito con sus palabras. También el aviso de derivación.
 import {
   arrivedOn,
   dayOf,
@@ -7,105 +7,22 @@ import {
   local,
   minute,
   oldId,
+  precedes,
   readDay,
   timeline,
   type Case,
   type Day,
   type Hit,
   type Moment,
+  type Origin,
   type State,
 } from "./model";
+import { replies } from "./merge";
 
-export type Package = {
-  app: "app-sim";
-  version: 1;
-  made: number;
-  cases: Case[];
-  days: Record<string, Day>;
-};
-
-/** Copia sin señas. Las correcciones de datos no arrastran la anterior. */
-export function pack({ cases, days }: State): Package {
-  return {
-    app: "app-sim",
-    version: 1,
-    made: Date.now(),
-    cases: cases.map(({ ref: _, ...c }) => ({
-      ...c,
-      events: c.events.map((e) =>
-        e.changes
-          ? { ...e, changes: e.changes.filter((x) => x.field !== "Seña") }
-          : e,
-      ),
-    })),
-    days: Object.fromEntries(
-      Object.entries(days).map(([k, d]) => [k, readDay(d)!]),
-    ),
-  };
-}
-export function unpack(text: string): Package | undefined {
-  try {
-    const p = JSON.parse(text);
-    return p.app === "app-sim" && Array.isArray(p.cases) ? p : undefined;
-  } catch {
-    return;
-  }
-}
-
-// Una corrección puede convertir una respuesta en saludo: es el mismo hecho.
-const family = (e: Hit) => (e.kind === "Acuse" ? "H2" : e.kind);
-const sameHit = (a: Hit, b: Hit) =>
-  family(a) === family(b) && a.saved === b.saved && a.by === b.by;
-/** Une archivos de varios teléfonos. Una ficha derivada sigue siendo una. */
-export function merge(packs: Package[]): State {
-  const cases = new Map<string, Case>();
-  const days: Record<string, Day> = {};
-  for (const p of [...packs].sort((a, b) => a.made - b.made)) {
-    for (const c of p.cases) {
-      const id = c.uid ?? oldId(c);
-      const old = cases.get(id);
-      if (!old) {
-        cases.set(id, c);
-        continue;
-      }
-      // La copia con más correcciones es la vigente; se suma lo que no tenía.
-      const fixes = (x: Case) =>
-        x.events.filter((e) => e.kind === "Corrección").length;
-      const [base, extra] = fixes(old) > fixes(c) ? [old, c] : [c, old];
-      const events = [...base.events];
-      for (const e of extra.events)
-        if (!base.events.some((b) => sameHit(b, e)))
-          events.push(
-            e.of === undefined
-              ? e
-              : {
-                  ...e,
-                  of: events.findIndex((x) => sameHit(x, extra.events[e.of!])),
-                },
-          );
-      const pass = events
-        .filter((e) => e.kind === "Pase" && !e.void)
-        .sort((a, b) => a.saved - b.saved)
-        .at(-1);
-      cases.set(id, {
-        ...base,
-        same: base.same ?? extra.same,
-        owner: pass ? pass.detail.replace(/^A /, "") : base.owner,
-        events,
-      });
-    }
-    for (const [k, d] of Object.entries(p.days))
-      if (!days[k] || days[k].saved <= d.saved) days[k] = d;
-  }
-  return { cases: [...cases.values()], days };
-}
-
-/** Si dos teléfonos anotaron respuestas distintas, vale la que ocurrió antes. */
-const answer = (c: Case) => timeline(c).find((e) => e.kind === "H2" && !e.void);
-const h2All = (c: Case) => c.events.filter((e) => e.kind === "H2" && !e.void);
-/** Seis situaciones distintas para el análisis. La app no las pregunta así. */
+/** Situaciones distintas para el análisis. La app no las pregunta así. */
 export function observation(c: Case): string {
-  const h2 = answer(c);
+  const { h2, options } = replies(c);
+  if (options.length) return "Respuestas en conflicto";
   if (h2)
     return h2.at !== null && c.events[0].at !== null
       ? "Respuesta con hora"
@@ -151,6 +68,22 @@ function officeHours(m: Moment) {
   return n > 0 && n < 6 && h >= 9 && h < 17 ? "no" : "sí";
 }
 
+/** Lo que impide usar la fila tal como está. Vacío si no hay nada pendiente. */
+function toReview(c: Case, disputed: boolean, unsafe: boolean) {
+  const start = c.events[0];
+  const { h2 } = replies(c);
+  return [
+    ...(disputed ? ["Respuestas con horas distintas"] : []),
+    ...(c.issues ?? []).map(
+      (i) =>
+        i.text + (i.values ? " (" + i.values.map(stamp).join(" / ") + ")" : ""),
+    ),
+    ...(!unsafe && h2 && precedes(h2, start)
+      ? ["La respuesta figura antes que la llegada"]
+      : []),
+    ...(c.doubt ? [c.doubt] : []),
+  ].join(" | ");
+}
 type Row = Record<string, string | number>;
 export function episodes({ cases }: State): Row[] {
   return cases
@@ -162,7 +95,19 @@ export function episodes({ cases }: State): Row[] {
     )
     .map((c) => {
       const first = c.events[0];
-      const h2 = answer(c);
+      const { h2: found, options } = replies(c);
+      // Una hora en disputa no puede salir como si estuviera decidida.
+      const unsafe =
+        options.length > 0 ||
+        !!c.issues?.some((i) =>
+          i.values?.some((e) => ["Arribo", "H2", "Acuse"].includes(e.kind)),
+        );
+      const h2 = unsafe ? undefined : found;
+      const start = c.issues?.some((i) =>
+        i.values?.some((e) => e.kind === "Arribo"),
+      )
+        ? undefined
+        : first;
       const valid = timeline(c).filter((e) => !e.void);
       const passes = valid.filter((e) => e.kind === "Pase");
       const before = passes.filter(
@@ -174,16 +119,17 @@ export function episodes({ cases }: State): Row[] {
       return {
         episodio: c.uid ?? oldId(c),
         codigo: c.id,
+        origen: c.origin ?? "desconocido",
         recibio: first.by,
         responsable: c.owner,
         canal: first.detail,
         operacion: c.op,
         inmueble: c.type,
         zona: c.zone,
-        llegada: stamp(first),
-        precision_llegada: precision(first),
+        llegada: stamp(start),
+        precision_llegada: precision(start),
         dia: names[weekday(dayOf(first))],
-        fuera_de_horario: officeHours(first),
+        fuera_de_horario: start ? officeHours(start) : "",
         estado: state,
         respuesta: stamp(h2),
         precision_respuesta: precision(h2),
@@ -192,20 +138,25 @@ export function episodes({ cases }: State): Row[] {
         canal_respuesta: via,
         demora_min: gap(first, h2),
         // Solo es una cota si alguien comprobó que seguía sin respuesta.
-        cota_min: state === "Sin respuesta comprobada" ? gap(first, check) : "",
+        cota_min: state === "Sin respuesta comprobada" ? gap(start, check) : "",
         ultimo_control: stamp(check),
         saludo_previo_min: gap(
-          first,
+          start,
           valid.find((e) => e.kind === "Acuse"),
         ),
         derivaciones: passes.length,
-        hasta_derivar_min: gap(first, before.at(0)),
+        hasta_derivar_min: gap(start, before.at(0)),
         desde_ultima_derivacion_min: gap(before.at(-1), h2),
-        respuestas_en_conflicto: h2All(c).length > 1 ? "sí" : "",
+        respuestas_en_conflicto: options.length ? "sí" : "",
+        respuestas_posibles: options
+          .map((e) => stamp(e) + " (" + e.by + ")")
+          .join(" | "),
+        demoras_posibles: options.map((e) => gap(start, e)).join(" | "),
+        revisar: toReview(c, options.length > 0, unsafe),
         duda: c.doubt ?? "",
         correcciones: c.events.filter((e) => e.kind === "Corrección").length,
         forma_de_carga: first.how ?? "",
-        cargada_despues_min: gap(first, { at: first.saved }),
+        cargada_despues_min: gap(start, { at: first.saved }),
       };
     });
 }
@@ -214,6 +165,7 @@ export function hits({ cases }: State): Row[] {
     c.events.map((e, n) => ({
       episodio: c.uid ?? oldId(c),
       codigo: c.id,
+      origen: c.origin ?? "desconocido",
       unida_a: c.same ?? "",
       n: n + 1,
       hecho: e.kind,
@@ -235,8 +187,20 @@ const reviews = {
   todo: "Revisó todo",
   parte: "Revisó una parte",
   no: "No pudo revisar",
-  ausente: "No atendió ese día",
+  libre: "No trabajó ese día",
+  // De versiones anteriores: no distinguía franco de día sin responder.
+  ausente: "No atendió ese día (sin aclarar)",
 };
+/** Contado contra cargado. Una diferencia pide mirar; no prueba un olvido. */
+export function matching(d: Day | undefined, loaded: number) {
+  if (!d) return "Sin cierre";
+  if (d.count === undefined) return "Sin conteo";
+  if (loaded > d.count) return "Más cargadas que contadas";
+  if (loaded < d.count) return "Menos cargadas que contadas";
+  return d.loaded !== undefined && d.loaded !== d.count
+    ? "Coincide, con cambios posteriores"
+    : "Coincide";
+}
 /** Un renglón por cuenta y día. Sin cierre no es «cero consultas». */
 export function coverage({ cases, days }: State): Row[] {
   const split = (k: string) => [k.slice(0, -10), k.slice(-10)];
@@ -252,13 +216,25 @@ export function coverage({ cases, days }: State): Row[] {
     .map(([who, day]) => {
       const d = readDay(days[who + day]);
       const loaded = arrivedOn(cases, who, day).length;
+      const counted = d?.count;
+      const then = d?.loaded;
+      const versions = [...(d?.before ?? []), ...(d ? [d] : [])];
       return {
         cuenta: who,
         dia: day,
         revision: d ? reviews[d.review] : "Sin cierre",
-        contadas: d?.count ?? "",
+        contadas: counted ?? "",
+        cargadas_al_cerrar: then ?? "",
         cargadas: loaded,
-        faltan: d?.count === undefined ? "" : Math.max(0, d.count - loaded),
+        diferencia_al_cerrar:
+          counted === undefined || then === undefined ? "" : then - counted,
+        diferencia: counted === undefined ? "" : loaded - counted,
+        situacion: matching(d, loaded),
+        cierres: versions.length,
+        contadas_antes: versions
+          .slice(0, -1)
+          .map((x) => x.count ?? "-")
+          .join(" | "),
         cerrado: d?.saved ? stamp({ at: d.saved }) : "",
       };
     });
@@ -280,8 +256,9 @@ export function csv(rows: Row[]) {
 
 /** Aviso para que quien recibe una derivación no tenga que cargarla de nuevo. */
 const mark = "APPSIM1.";
-export function ticket(c: Case, text: string) {
-  const { doubt: _, ...plain } = c;
+export function ticket(c: Case, text: string, origin: Origin) {
+  const { doubt: _, ...rest } = c;
+  const plain = { ...rest, origin: c.origin ?? origin };
   const bytes = new TextEncoder().encode(JSON.stringify(plain));
   const code = btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
@@ -317,7 +294,8 @@ export function readTicket(text: string): Case | undefined {
       c.events.length > 0 &&
       c.events.every(isHit) &&
       c.events[0].kind === "Arribo";
-    return good ? c : undefined;
+    // Los avisos anteriores no decían de qué lista salieron.
+    return good ? { ...c, origin: c.origin ?? "desconocido" } : undefined;
   } catch {
     return;
   }

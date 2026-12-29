@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Check, X } from "lucide-react";
-import { actionOptions, channelOptions } from "./Capture";
+import { actionOptions, channelOptions } from "./labels";
 import { Choices } from "./Choices";
 import {
   asMoment,

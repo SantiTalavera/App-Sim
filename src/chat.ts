@@ -6,11 +6,13 @@ import {
   emptyTime,
   ownWhatsApp,
   today,
+  unread,
   unseen,
   type Draft,
   type How,
   type TimeDraft,
 } from "./draft";
+import { compare, similar, street } from "./find";
 import { blankFollow, newItem, type FollowDraft } from "./followup";
 import { readSearch } from "./interpret";
 import {
@@ -31,6 +33,7 @@ import {
   resolves,
   type Verdict,
 } from "./speech";
+import type { Spot } from "./Shot";
 import { plain } from "./spoken";
 
 export type Message = {
@@ -46,8 +49,19 @@ export type Message = {
   unsure?: boolean;
   /** Antes de este puede faltar uno que la captura no dejó leer. */
   gap?: boolean;
+  /** La hora no se lee ni mirando la captura. */
+  lost?: boolean;
+  /** Recorte de la captura donde se ve. */
+  spot?: Spot;
 };
-export type Chat = { messages: Message[]; how: How };
+export type Chat = {
+  messages: Message[];
+  how: How;
+  /** Capturas de origen, para compararlas. Solo en memoria. */
+  images?: Blob[];
+  /** Capturas elegidas que no se pudieron abrir. */
+  failed?: number;
+};
 
 const date = "(\\d{1,4})[/.-](\\d{1,2})(?:[/.-](\\d{2,4}))?";
 const time = "(\\d{1,2})[:.](\\d{2})(?:[:.]\\d{2})?(?: ?([ap])\\.? ?m\\.?)?";
@@ -415,6 +429,7 @@ export const toAnswer = (
 });
 
 function timeOf(m: Message): TimeDraft {
+  if (m.lost) return { ...emptyTime(m.day), dateOnly: true, reason: unread };
   const t = { ...emptyTime(m.day), time: m.time };
   return m.time
     ? t
@@ -430,11 +445,20 @@ function timeOf(m: Message): TimeDraft {
 
 /** Seña del inmueble que ya está en el pedido. Una casa a tasar es del interesado. */
 const markOf = (said: string) => {
+  const own = readSearch(said).op === "Tasación";
+  const rooms = said.match(
+    /\b\d (?:ambientes|dormitorios|habitaciones)\b/,
+  )?.[0];
+  const extra = said.match(
+    /\bcon (?:patio|balcon|parrilla|cochera|pileta|jardin|terraza|quincho)\b/,
+  )?.[0];
   const found =
     said.match(
       /\b(?:aviso|codigo|publicacion|ref) (?:nro |numero )?\d+\b/,
     )?.[0] ??
-    (readSearch(said).op === "Tasación" ? "" : (said.match(street)?.[0] ?? ""));
+    (own
+      ? ""
+      : (said.match(street)?.[0] ?? [rooms, extra].filter(Boolean).join(" ")));
   return found && found[0].toUpperCase() + found.slice(1);
 };
 
@@ -476,8 +500,6 @@ export function toDraft(
   };
 }
 
-const street =
-  /(?<!\blas? )\b(?:calle|diagonal|diag|avenida|av) \d{1,3}(?: (?:y|e|entre) \d{1,3}(?: y \d{1,3})?)?\b|(?<!\blas? |\d)\b\d{1,3} (?:y|e) \d{1,3}\b(?! ?(?:hs|hora|minutos|anos))/;
 const about = (text: string) => {
   const t = plain(text);
   return { ...readSearch(t), street: t.match(street)?.[0] ?? "" };
@@ -546,19 +568,38 @@ export function toDrafts(chat: Chat, starts: number[], role: string): Draft[] {
     ];
   });
 }
-/** Una ficha cuya llegada coincide con un mensaje del interesado. */
-export function relate(messages: Message[], pick: Pick, cases: Case[]) {
-  const same = (c: Case, m?: Message) =>
-    !!m &&
-    m.who === theirs &&
-    !c.same &&
-    c.events[0].at !== null &&
-    stamp(m) === local(c.events[0].at);
-  return (
-    cases.find((c) => same(c, messages[pick.arrival])) ??
-    cases.find((c) => messages.some((m) => same(c, m)))
+/** La ficha donde ya está este pedido, o las que podrían serlo. */
+export function relate(
+  { messages, how }: Chat,
+  pick: Pick,
+  cases: Case[],
+  role: string,
+) {
+  const found =
+    pick.arrival < 0
+      ? { maybe: [], alike: [] }
+      : similar(toDraft({ messages, how }, pick, role), cases);
+  if ("same" in found && found.same) return found;
+  // El chat puede traer, antes o después, el pedido que abrió otra ficha.
+  const same = cases.find((c) =>
+    messages.some((m, i) => {
+      if (i === pick.arrival || !holds([m], c)) return false;
+      const reply = firstReply(messages, theirs, i);
+      const d = toDraft(
+        { messages, how },
+        { ...reply, arrival: i, notes: [] },
+        role,
+      );
+      return compare(d, c) === "misma";
+    }),
   );
+  return { ...found, same };
 }
+/** El interesado escribió en el minuto en que llegó esta ficha. */
+export const holds = (messages: Message[], c: Case) =>
+  !c.same &&
+  c.events[0].at !== null &&
+  messages.some((m) => m.who === theirs && stamp(m) === local(c.events[0].at!));
 /** Por qué una conversación no parece de esta ficha. Nunca decide sola. */
 export function clash(messages: Message[], c: Case): string | undefined {
   const known = messages.filter((m) => m.day && m.time);

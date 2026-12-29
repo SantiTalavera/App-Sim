@@ -16,7 +16,7 @@ type Props = {
   enter: () => void;
   /** Texto pegado de una vez. Devuelve si ya se pudo leer. */
   pasted: (text: string) => boolean;
-  /** Mensajes leídos de una captura. La imagen ya se descartó. */
+  /** Mensajes leídos de una captura, con la imagen todavía en memoria. */
   found: (chat: Chat) => void;
 };
 
@@ -35,17 +35,14 @@ export function Intake({
   const [progress, setProgress] = useState<number>();
   const [error, warn] = useState("");
   const [over, setOver] = useState(false);
-  const alive = useRef(true);
+  const reading = useRef<AbortController>(undefined);
   const started = useRef(false);
   useEffect(() => {
-    alive.current = true;
     if (files?.length && !started.current) {
       started.current = true;
       void take(files);
     }
-    return () => {
-      alive.current = false;
-    };
+    return () => reading.current?.abort();
   }, []);
 
   async function take(list: File[]) {
@@ -68,23 +65,30 @@ export function Intake({
       return warn(
         "Este archivo suelto no puede leer capturas. Abrí la app con «npm run dev».",
       );
+    reading.current?.abort();
+    const { signal } = (reading.current = new AbortController());
     setProgress(0);
     try {
-      const messages = await readImages(
+      const { messages, failed } = await readImages(
         images,
-        (n) => alive.current && setProgress(n),
+        (n) => !signal.aborted && setProgress(n),
+        signal,
       );
-      if (!alive.current) return;
-      if (messages.length) found({ messages, how: "captura" });
-      else
-        warn(
-          "No encontré mensajes. Probá con una captura completa del chat o contalo con tus palabras.",
-        );
-    } catch {
-      if (alive.current)
-        warn("No se pudo abrir el lector de capturas. Podés escribirlo acá.");
+      if (signal.aborted) return;
+      if (messages.length)
+        return found({ messages, how: "captura", images, failed });
+      warn(
+        "No encontré mensajes. Probá con una captura completa del chat o contalo con tus palabras.",
+      );
+    } catch (e) {
+      if (signal.aborted) return;
+      warn(
+        (e as Error).message === "imagen"
+          ? "No pude abrir esa imagen. Probá con otra captura o contalo acá."
+          : "No se pudo abrir el lector de capturas. Podés escribirlo acá.",
+      );
     }
-    if (alive.current) setProgress(undefined);
+    setProgress(undefined);
   }
   /** Solo al tocar el botón, y el teléfono puede volver a pedir permiso. */
   async function paste() {
@@ -95,8 +99,7 @@ export function Intake({
         return warn("No hay texto copiado. Copiá los mensajes y volvé.");
       if (!pasted(text)) change(text);
     } catch {
-      if (alive.current)
-        warn("Mantené apretado el cuadro de texto y elegí Pegar.");
+      warn("Mantené apretado el cuadro de texto y elegí Pegar.");
     }
   }
   const messages = readChat(value).length;
@@ -171,6 +174,15 @@ export function Intake({
       ) : (
         <p className="note" role="status">
           Leyendo en este dispositivo… {Math.round(progress * 100)} %
+          <button
+            type="button"
+            onClick={() => {
+              reading.current?.abort();
+              setProgress(undefined);
+            }}
+          >
+            Cancelar
+          </button>
         </p>
       )}
       {error && (

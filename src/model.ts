@@ -137,6 +137,8 @@ export type Hit = Moment & {
   /** Solo en correcciones: posición del hecho corregido y valores. */
   of?: number;
   changes?: Change[];
+  /** Al unir, el `uid` de la ficha principal. Vacío si se separó. */
+  main?: string;
 };
 export type Change = { field: string; before: string; after: string };
 export type Case = {
@@ -151,14 +153,35 @@ export type Case = {
   doubt?: string;
   /** Seña opcional para reconocerla. Sin datos personales. */
   ref?: string;
-  /** Código de la ficha principal cuando se verificó que es el mismo pedido. */
+  /** Código de la ficha principal cuando se verificó que es el mismo pedido.
+      En los archivos del estudio, su `uid`. */
   same?: string;
+  /** De dónde salió, si llegó por un aviso o un archivo. */
+  origin?: Origin;
+  /** Cambios de dos teléfonos que se contradicen. Solo en archivos unidos. */
+  issues?: Issue[];
+};
+/** Conjunto al que pertenece un registro. Los ejemplos nunca se mezclan. */
+export type Origin = "ejemplos" | "practica" | "desconocido";
+export type Issue = {
+  about: "union" | "hecho" | "datos";
+  text: string;
+  /** Hecho en disputa y sus versiones, para elegir una. */
+  of?: number;
+  values?: Hit[];
+  /** Fichas principales propuestas; vacío es «no es la misma que otra». */
+  mains?: string[];
 };
 /** Qué pudo revisar cada cuenta en un día y cuántas consultas contó aparte. */
 export type Day = {
-  review: "todo" | "parte" | "no" | "ausente";
+  /** «ausente» es de versiones anteriores: no aclaraba si no trabajó. */
+  review: "todo" | "parte" | "no" | "libre" | "ausente";
   count?: number;
+  /** Cuántas había cargadas al guardar este cierre. */
+  loaded?: number;
   saved: number;
+  /** Los cierres anteriores del mismo día, del más viejo al más nuevo. */
+  before?: Omit<Day, "before">[];
 };
 /** Los cierres anteriores eran un texto. */
 export type State = { cases: Case[]; days: Record<string, Day | string> };
@@ -399,31 +422,4 @@ export function seed(now = clock()): State {
       ongoing,
     ],
   };
-}
-export const key = "app-sim.prototipo.v1";
-/** Copia de lo guardado cuando no se pudo leer. Nunca se pisa. */
-export const damaged = "app-sim.prototipo.ilegible";
-export function parse(json: string): State {
-  const db: State = JSON.parse(json);
-  if (!Array.isArray(db.cases)) throw new Error("Registro ilegible");
-  return {
-    days: db.days ?? {},
-    cases: db.cases.map((c) => (c.uid ? c : { ...c, uid: oldId(c) })),
-  };
-}
-export function load(): State {
-  let json: string | null = null;
-  try {
-    json = localStorage.getItem(key);
-    if (json) return parse(json);
-  } catch {
-    // Los ejemplos no pueden reemplazar registros que quizás se recuperen.
-    try {
-      if (json && !localStorage.getItem(damaged))
-        localStorage.setItem(damaged, json);
-    } catch {
-      /* Modo sin persistencia */
-    }
-  }
-  return seed();
 }

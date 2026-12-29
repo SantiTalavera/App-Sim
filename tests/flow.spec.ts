@@ -6,6 +6,9 @@ const choose = (page: Page, name: string, value: string) =>
 
 test.beforeEach(async ({ page }, info) => {
   await page.clock.setFixedTime(new Date("2026-12-22T11:00:00-03:00"));
+  await page.addInitScript(() =>
+    localStorage.setItem("app-sim.modalidad.v1", "tocar"),
+  );
   await page.goto(pathToFileURL(process.cwd() + "/dist/index.html").href);
   await expect(page.locator(".record")).toHaveCount(5);
   await page.evaluate(() => document.fonts.ready);
@@ -35,7 +38,7 @@ test("pase, acuse y H2 con carga posterior", async ({ page }) => {
   await page.locator("[name=dest]").selectOption("Asesor R07");
   await page.locator("[name=end]").fill("1002");
   await page.locator("[name=ack]").check();
-  await button("Confirmar pase").click();
+  await page.locator(".save").click();
   await expect(page.locator(".record")).toHaveCount(5);
   await page.getByLabel("Perfil de prueba").selectOption("Asesor R12");
   await expect(page.locator(".record")).toHaveCount(0);
@@ -84,6 +87,7 @@ test("duda, aclaración y cierre", async ({ page }, info) => {
   await choose(page, "review", "parte");
   await page.locator("[name=count]").fill("8");
   await page.locator(".save").click();
+  await page.locator(".save").click();
   await page.getByRole("button", { name: /jornada/i }).click();
   await expect(page.locator("[name=review][value=parte]")).toBeChecked();
   await expect(page.locator("[name=count]")).toHaveValue("8");
@@ -105,14 +109,41 @@ test("alta y atención en un paso", async ({ page }) => {
   await expect(page.locator("article")).toContainText("0 min");
   await expect(page.locator(".event")).toHaveCount(2);
 });
-test("rechaza un cierre sin pedidos cuando ya hay altas", async ({ page }) => {
+test("el cierre guarda lo contado aunque haya más cargadas", async ({
+  page,
+}) => {
   await page.getByRole("button", { name: /jornada/i }).click();
   await choose(page, "review", "todo");
   await page.locator(".save").click();
   await expect(page.getByRole("alert")).toContainText("Falta el número");
   await page.locator("[name=count]").fill("0");
   await page.locator(".save").click();
-  await expect(page.getByRole("alert")).toContainText("Ya hay 6 cargadas");
+  await expect(page.locator(".question")).toContainText(
+    "Contaste 0 y hay 6 cargadas",
+  );
+  await page.getByRole("button", { name: "Guardar igual" }).click();
+  // Lo que se carga después no cambia lo que se declaró.
+  await page.getByRole("button", { name: /Nueva/ }).click();
+  await page.locator("[name=start]").fill("0900");
+  await choose(page, "reply", "no");
+  await page.locator(".save").click();
+  await page.getByRole("button", { name: /jornada/i }).click();
+  await expect(page.locator(".note")).toContainText(
+    "contaste 0 y había 6 en la lista. Ahora hay 7",
+  );
+  await page.locator("[name=count]").fill("7");
+  await page.locator(".save").click();
+  const day = await page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("app-sim.ejemplos.v1")!).days[
+        "Oficina2026-12-22"
+      ],
+  );
+  expect(day).toMatchObject({
+    count: 7,
+    loaded: 7,
+    before: [{ count: 0, loaded: 6 }],
+  });
 });
 
 test("H2 sin hora conserva la acción y evita una duración ficticia", async ({
@@ -221,7 +252,7 @@ test("un saludo conserva la espera y la respuesta se completa desde la lista", a
 test("carga seguida, corrección y borrador recuperado", async ({ page }) => {
   const records = () =>
     page.evaluate(() => {
-      const db = JSON.parse(localStorage.getItem("app-sim.prototipo.v1")!);
+      const db = JSON.parse(localStorage.getItem("app-sim.ejemplos.v1")!);
       return db.cases.map((c: { id: string }) => c.id).sort();
     });
   await page.getByRole("button", { name: /Nueva/ }).click();
@@ -273,7 +304,7 @@ test("el texto propone una ficha editable y no guarda por su cuenta", async ({
   await page.locator(".save").click();
   await expect(page.locator(".status")).toContainText("Atención en 9 h 35 min");
   const minutes = await page.evaluate(() => {
-    const db = JSON.parse(localStorage.getItem("app-sim.prototipo.v1")!);
+    const db = JSON.parse(localStorage.getItem("app-sim.ejemplos.v1")!);
     const [a, b] = db.cases[0].events;
     return (b.at - a.at) / 60000;
   });

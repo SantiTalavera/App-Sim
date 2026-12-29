@@ -18,6 +18,7 @@ import {
   hit,
   inconsistency,
   local,
+  oldId,
   precedes,
   situation,
   steps,
@@ -202,14 +203,17 @@ export function joinProblem(c: Case, main: Case | undefined, cases: Case[]) {
       "."
     );
 }
-export function join(c: Case, main: string, role: string): Case {
+export function join(c: Case, main: Case, role: string): Case {
   return {
     ...c,
-    same: main,
+    same: main.id,
     doubt: undefined,
     events: [
       ...c.events,
-      hit("Aclaración", clock(), role, "Es la misma que " + main),
+      {
+        ...hit("Aclaración", clock(), role, "Es la misma que " + main.id),
+        main: main.uid ?? oldId(main),
+      },
     ],
   };
 }
@@ -219,7 +223,10 @@ export function split(c: Case, role: string): Case {
     same: undefined,
     events: [
       ...c.events,
-      hit("Aclaración", clock(), role, "No era la misma que " + c.same),
+      {
+        ...hit("Aclaración", clock(), role, "No era la misma que " + c.same),
+        main: "",
+      },
     ],
   };
 }

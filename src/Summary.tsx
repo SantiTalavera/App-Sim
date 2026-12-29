@@ -1,7 +1,8 @@
-import { channelName } from "./Capture";
-import { greeting, moments, type Draft } from "./draft";
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { moments, personal, type Draft } from "./draft";
+import { channelName, did } from "./labels";
 import {
-  actions,
   channels,
   clock,
   duration,
@@ -12,12 +13,6 @@ import {
   type Case,
 } from "./model";
 
-const did: Record<string, string> = {
-  [actions[0]]: "Dio información",
-  [actions[1]]: "Pidió un dato necesario",
-  [actions[2]]: "Hizo una gestión",
-  [greeting]: "Solo saludó",
-};
 type Props = {
   draft: Draft;
   target?: Case;
@@ -25,21 +20,19 @@ type Props = {
   asked?: string;
   replied?: string;
   change: (patch: Partial<Draft>) => void;
-  edit: () => void;
 };
 
 /** Lo que se va a guardar, en una sola mirada. */
-export function Summary({
-  draft: d,
-  target,
-  asked,
-  replied,
-  change,
-  edit,
-}: Props) {
+export function Summary({ draft: d, target, asked, replied, change }: Props) {
+  const [open, show] = useState(false);
   const { start, end } = moments(d, target);
   const known = (m: typeof start) => m.at === null || Number.isFinite(m.at);
+  const time = (m: typeof start) =>
+    known(m) ? when(m, clock()) : "Falta la hora";
   const wait = d.reply === "si" ? duration(start, end) : null;
+  const facts = [channelName(d.channel), d.op, d.type, d.zone, d.ref].filter(
+    (x) => x && x !== "Sin determinar",
+  );
   const select = (
     label: string,
     name: "channel" | "op" | "type" | "zone",
@@ -66,7 +59,7 @@ export function Summary({
         <div>
           <dt>Llegó</dt>
           <dd>
-            <b>{known(start) ? when(start, clock()) : "Falta la hora"}</b>
+            <b>{time(start)}</b>
             {asked && <q>{asked}</q>}
           </dd>
         </div>
@@ -75,13 +68,14 @@ export function Summary({
           <dd>
             <b>
               {d.reply === "si"
-                ? known(end)
-                  ? when(end, clock())
-                  : "Falta la hora"
+                ? time(end)
                 : d.reply === "no"
-                  ? "Todavía no hay una concreta"
-                  : "No se ve una concreta"}
+                  ? "Todavía no"
+                  : "No se ve en la captura"}
             </b>
+            {d.reply === "no" && (
+              <span>No hay una respuesta concreta en este chat</span>
+            )}
             {d.reply === "si" && (
               <span>
                 {did[d.action] ?? "Falta elegir qué hicieron"}
@@ -93,16 +87,42 @@ export function Summary({
         </div>
       </dl>
       {!target && (
-        <div className="pair">
-          {select("Llegó por", "channel", channels)}
-          {select("Operación", "op", operations)}
-          {select("Inmueble", "type", types)}
-          {select("Zona", "zone", zones)}
-        </div>
+        <button
+          type="button"
+          className="facts"
+          aria-expanded={open}
+          onClick={() => show(!open)}
+        >
+          <span>{facts.join(" · ")}</span>
+          <b>
+            {open ? "Listo" : "Cambiar"}
+            <ChevronDown size={15} />
+          </b>
+        </button>
       )}
-      <button type="button" className="more" onClick={edit}>
-        Editar todos los datos
-      </button>
+      {!target && open && (
+        <>
+          <div className="pair">
+            {select("Llegó por", "channel", channels)}
+            {select("Operación", "op", operations)}
+            {select("Inmueble", "type", types)}
+            {select("Zona", "zone", zones)}
+          </div>
+          <label>
+            Seña del inmueble
+            <input
+              name="quick-ref"
+              maxLength={40}
+              autoComplete="off"
+              value={d.ref}
+              onChange={(e) => change({ ref: e.target.value })}
+            />
+            {personal(d.ref) && (
+              <span className="help error">{personal(d.ref)}</span>
+            )}
+          </label>
+        </>
+      )}
     </section>
   );
 }

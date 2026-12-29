@@ -1,6 +1,6 @@
 // Lectura de capturas, íntegramente en el dispositivo.
 // Primero encuentra las burbujas por su forma, sin importar el color, y después
-// lee cada renglón por separado. No interpreta ni conserva la imagen.
+// lee cada renglón por separado. No interpreta ni guarda la imagen.
 import type { Message } from "./chat";
 import { plain } from "./spoken";
 
@@ -42,7 +42,8 @@ async function start(): Promise<Reader> {
   ort.env.wasm.wasmPaths = base;
   ort.env.wasm.numThreads = 1;
   const session = await ort.InferenceSession.create(new Uint8Array(model));
-  const list = signs.split("\n");
+  // Git puede entregar el archivo con finales de línea de Windows.
+  const list = signs.split(/\r?\n/);
   // El modelo conoce miles de signos orientales: solo se admiten los nuestros.
   const allowed = [0];
   for (let i = 1; i < list.length; i++)
@@ -90,21 +91,31 @@ async function start(): Promise<Reader> {
   };
 }
 
-/** Lee las capturas en orden. Devuelve los mensajes y descarta las imágenes. */
+/** Lee las capturas en orden. Si una falla, conserva lo leído en las demás. */
 export async function readImages(
   files: Blob[],
   progress: (n: number) => void = () => {},
-): Promise<Message[]> {
+  stop?: AbortSignal,
+): Promise<{ messages: Message[]; failed: number }> {
   const reader = await start();
   try {
     let all: Message[] = [];
+    let failed = 0;
     for (const [i, file] of files.entries()) {
-      const found = await readOne(reader, file, (n) =>
-        progress((i + n) / files.length),
-      );
-      all = join(all, found);
+      try {
+        const found = await readOne(reader, file, (n) => {
+          stop?.throwIfAborted();
+          progress((i + n) / files.length);
+        });
+        for (const m of found) if (m.spot) m.spot.shot = i;
+        all = join(all, found);
+      } catch (error) {
+        if (stop?.aborted) throw error;
+        failed++;
+      }
     }
-    return all;
+    if (failed === files.length) throw new Error("imagen");
+    return { messages: all, failed };
   } finally {
     await reader.close();
   }
@@ -144,6 +155,8 @@ export function join(a: Message[], b: Message[]): Message[] {
       day: m.day || o.day,
       text: m.text.length < o.text.length ? o.text : m.text,
       maybe: time ? undefined : [...(m.maybe ?? []), ...(o.maybe ?? [])],
+      // El recorte útil es el que muestra la hora.
+      spot: m.time || m.maybe?.length || !o.spot ? m.spot : o.spot,
     };
   });
   // Lo que sigue a un mensaje repetido hereda su día hasta el próximo separador.
@@ -199,6 +212,13 @@ async function readOne(
   return messages;
 }
 
+const spotOf = ({ width, height }: Page, b: Box) => ({
+  shot: 0,
+  x: b.x0 / width,
+  y: b.y0 / height,
+  w: (b.x1 - b.x0) / width,
+  h: (b.y1 - b.y0) / height,
+});
 const colorAt = ({ data, width }: Page, x: number, y: number): Color => {
   const i = 4 * (y * width + x);
   return [data[i], data[i + 1], data[i + 2]];
@@ -595,6 +615,7 @@ async function readBubbles(
       time,
       ...(time ? {} : { maybe }),
       ...(gap && out.length ? { gap } : {}),
+      spot: spotOf(page, b),
     });
     gap = false;
     floor = b.y1;
@@ -711,6 +732,7 @@ async function readRows(reader: Reader, page: Page): Promise<Message[]> {
   let day = "";
   let open: string[] = [];
   let bottom = 0;
+  let top = 0;
   let color = 0;
   for (const r of split(lines, inks, 0, letter)) {
     if (thin(r, letter)) continue;
@@ -726,6 +748,7 @@ async function readRows(reader: Reader, page: Page): Promise<Message[]> {
     const { text, sure } = await reader.read(line);
     // Un salto grande separa mensajes.
     if (r.from - bottom > letter * 2.5) [open, color] = [[], 0];
+    if (!open.length) top = r.from;
     bottom = r.to;
     for (let y = r.from; y < r.to; y += 2)
       for (let x = 0; x < width; x += 2) {
@@ -755,6 +778,7 @@ async function readRows(reader: Reader, page: Page): Promise<Message[]> {
       text: [...open, text.slice(0, m.index)].join(" ").trim(),
       ...(sure ? {} : { maybe: [time].filter(Boolean) }),
       unsure: true,
+      spot: spotOf(page, { ...all, y0: top, y1: r.to }),
     });
     [open, color] = [[], 0];
   }

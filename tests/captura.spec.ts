@@ -16,7 +16,7 @@ const stored = (page: Page) =>
   page.evaluate(() => JSON.stringify({ ...localStorage }));
 const cases = (page: Page) =>
   page.evaluate(
-    () => JSON.parse(localStorage.getItem("app-sim.prototipo.v1")!).cases,
+    () => JSON.parse(localStorage.getItem("app-sim.ejemplos.v1")!).cases,
   );
 async function write(page: Page, text: string) {
   await page.getByRole("button", { name: /Nueva/ }).first().click();
@@ -92,7 +92,7 @@ test.describe("archivo autónomo", () => {
   test("se corrige quién escribió un mensaje", async ({ page }) => {
     await write(page, chat);
     await page.locator(".save").click();
-    await page.getByRole("button", { name: /Ver la conversación/ }).click();
+    await page.getByRole("button", { name: /Ver mensajes/ }).click();
     await page.locator(".bubbles .ours button").last().click();
     await page
       .getByRole("button", { name: "Lo escribió el interesado" })
@@ -134,7 +134,7 @@ test.describe("archivo autónomo", () => {
       "[22/12/2026, 10:00] Eva: Hola, consulto por el alquiler de un departamento",
     );
     await page.locator(".save").click();
-    await expect(page.locator(".summary")).toContainText("Todavía no hay");
+    await expect(page.locator(".summary")).toContainText("Todavía no");
     await page.locator(".save").click();
     await expect(page.locator(".toast")).toContainText("Queda pendiente");
     // Y la respuesta suelta de alguien sin un nombre conocido.
@@ -212,11 +212,11 @@ test.describe("archivo autónomo", () => {
   test("tocar otro mensaje cambia la propuesta", async ({ page }) => {
     await write(page, chat);
     await page.locator(".save").click();
-    await page.getByRole("button", { name: /Ver la conversación/ }).click();
+    await page.getByRole("button", { name: /Ver mensajes/ }).click();
     await page.locator(".bubbles button").first().click();
     // Quitar la respuesta deja la consulta pendiente.
     await page.locator(".bubbles .ours button").last().click();
-    await page.getByRole("button", { name: "Editar todos" }).click();
+    await page.getByRole("button", { name: "Editar todo" }).click();
     await expect(page.locator("[name=start]")).toHaveValue("10:12");
     await expect(page.locator("[name=reply][value=no]")).toBeChecked();
   });
@@ -224,7 +224,7 @@ test.describe("archivo autónomo", () => {
   test("un chat continúa una consulta que ya estaba", async ({ page }) => {
     await write(page, chat);
     await page.locator(".save").click();
-    await page.getByRole("button", { name: /Ver la conversación/ }).click();
+    await page.getByRole("button", { name: /Ver mensajes/ }).click();
     await page.locator(".bubbles .ours button").last().click();
     await page.locator(".save").click();
     await expect(page.locator(".status")).toContainText("Sin respuesta");
@@ -232,13 +232,53 @@ test.describe("archivo autónomo", () => {
     // Más tarde se pega la misma conversación: se reconoce la ficha.
     await write(page, chat);
     await page.locator(".save").click();
-    await expect(page.locator(".question")).toContainText("ya está en AS-053");
-    await page.getByRole("button", { name: "Seguir en AS-053" }).click();
+    await expect(page.locator(".question")).toContainText(
+      "mismo pedido que AS-053",
+    );
+    await page.getByRole("button", { name: "Es la misma" }).click();
     await expect(page.locator("#heading")).toHaveText("Primera respuesta");
     await expect(page.locator(".summary")).toContainText("10:31");
     await page.locator(".save").click();
     await expect(page.locator(".status")).toContainText("Atención en 18 min");
     expect((await cases(page)).length).toBe(before);
+  });
+
+  test("dos personas a la misma hora son dos consultas, y repetir no duplica", async ({
+    page,
+  }) => {
+    const one = `[22/12/2026, 09:16] Federico: Hola, consulto por el departamento de calle 7 y 54 para alquilar
+[22/12/2026, 09:31] Keymex: Sí, sigue disponible`;
+    await write(page, one);
+    await page.locator(".save").click();
+    await page.locator(".save").click();
+    await write(
+      page,
+      `[22/12/2026, 09:16] Ana: Busco una cochera para alquilar en el centro de La Plata
+[22/12/2026, 09:40] Keymex: Tenemos una a $90.000`,
+    );
+    await page.locator(".save").click();
+    await expect(page.locator(".question, .twins")).toHaveCount(0);
+    await page.locator(".save").click();
+    await expect(page.locator(".toast")).toContainText("AS-054 guardada");
+    await write(page, one);
+    await page.locator(".save").click();
+    const ask = page.locator(".question");
+    await expect(ask).toContainText("mismo pedido que AS-053");
+    // «Es otra» vale para todo el recorrido, también al editar.
+    await ask.getByRole("button", { name: "Es otra consulta" }).click();
+    await expect(page.locator(".question, .twins")).toHaveCount(0);
+    await page.getByRole("button", { name: "Editar todo" }).click();
+    await expect(page.locator("[name=start]")).toHaveValue("09:16");
+    await expect(page.locator(".question, .twins")).toHaveCount(0);
+    await page.getByLabel("Cerrar").click();
+    await page.getByRole("button", { name: /Nueva/ }).first().click();
+    await page.getByRole("button", { name: "Descartarla" }).click();
+    await page.getByLabel("Cerrar").click();
+    await write(page, one);
+    await page.locator(".save").click();
+    await ask.getByRole("button", { name: "Es la misma" }).click();
+    await expect(page.locator(".toast")).toContainText("No agregué nada");
+    expect(await cases(page)).toHaveLength(10);
   });
 
   test("una hora aproximada se confirma y no produce duración", async ({
@@ -381,7 +421,7 @@ test.describe("dirección web", () => {
       .locator("[name=file]")
       .setInputFiles({ name: "captura.png", mimeType: "image/png", buffer });
     await expect(page.locator(".messages")).toBeVisible({ timeout: 40000 });
-    const see = page.getByRole("button", { name: /Ver la conversación/ });
+    const see = page.getByRole("button", { name: /Ver mensajes/ });
     if (await see.count()) await see.click();
     await expect(page.locator(".bubbles button")).toHaveCount(count);
   }
@@ -409,13 +449,51 @@ test.describe("dirección web", () => {
     await expect(page.locator(".bubbles")).not.toContainText("Persona");
     // «Ayer» depende de cuándo se sacó: se pregunta.
     await choose(page, "shotDay", "hoy");
-    await page.getByRole("button", { name: "Editar todos" }).click();
+    await page.getByRole("button", { name: "Editar todo" }).click();
     await expect(page.locator("[name=start]")).toHaveValue("18:24");
     await expect(page.locator("[name=end]")).toHaveValue("18:58");
     await expect(page.locator("[name=op][value=Venta]")).toBeChecked();
     await expect(page.locator(".estimate")).toContainText("34 min");
     expect(outside).toEqual([]);
     expect(await stored(page)).not.toContain("Consulto");
+  });
+
+  test("una hora ilegible se completa mirando el recorte, que no se guarda", async ({
+    page,
+  }) => {
+    test.setTimeout(60000);
+    const lines: Line[] = [
+      ["c", "Consulto por la casa en venta de Tolosa", "18:24"],
+      [
+        "k",
+        "Hola! Sigue disponible, te paso los requisitos",
+        '<b style="background:#667781">18:58</b>',
+      ],
+    ];
+    await page.goto(url);
+    await write(page, "");
+    const file = (name: string, buffer: Buffer) => ({
+      name,
+      mimeType: "image/png",
+      buffer,
+    });
+    // Si una imagen no abre, se conserva lo leído en la otra.
+    await page
+      .locator("[name=file]")
+      .setInputFiles([
+        file("a.png", await shot(page, lines, "Hoy")),
+        file("b.png", Buffer.from("x")),
+      ]);
+    const ask = page.getByRole("group", { name: "Hora dudosa" });
+    await expect(ask.locator(".crop")).toBeVisible({ timeout: 40000 });
+    await expect(page.locator(".note")).toContainText("una de las capturas");
+    await choose(page, "shotDay", "ayer");
+    await ask.locator("[name=seenAt]").fill("1858");
+    await expect(page.locator(".summary")).toContainText("34 min después");
+    await page.locator(".save").click();
+    await expect(page.locator(".status")).toContainText("34 min");
+    await expect(page.locator("svg image")).toHaveCount(0);
+    expect(await stored(page)).not.toContain("data:image");
   });
 
   test("reconoce los lados con cualquier color de burbuja", async ({
@@ -425,7 +503,7 @@ test.describe("dirección web", () => {
     await open(page, await shot(page, rental, "Hoy", "azul"), 6);
     await expect(page.locator(".question")).toHaveCount(0);
     await choose(page, "shotDay", "hoy");
-    await page.getByRole("button", { name: "Editar todos" }).click();
+    await page.getByRole("button", { name: "Editar todo" }).click();
     await expect(page.locator("[name=start]")).toHaveValue("09:13");
     await expect(page.locator("[name=end]")).toHaveValue("09:27");
   });
@@ -438,11 +516,10 @@ test.describe("dirección web", () => {
     await page.locator(".save").click();
     await expect(page.getByRole("alert")).toContainText("confirmá");
     await page.getByRole("button", { name: "Ya está bien" }).click();
-    await page.getByRole("button", { name: "Editar todos" }).click();
+    const doubt = page.locator("[name=seenAt]");
+    if (await doubt.count()) await doubt.fill("0927");
+    await page.getByRole("button", { name: "Editar todo" }).click();
     await expect(page.locator("[name=start]")).toHaveValue("09:13");
-    // Una hora leída con dudas se ofrece para confirmar, no se completa.
-    const hint = page.getByRole("button", { name: "09:27 exacta" });
-    if (await hint.count()) await hint.click();
     await expect(page.locator("[name=end]")).toHaveValue("09:27");
   });
 
@@ -484,7 +561,7 @@ test.describe("dirección web", () => {
     await expect(page.locator(".summary")).toContainText("18 min después");
     expect(new URL(page.url()).search).toBe("");
     const kept = await page.evaluate(async () => {
-      const cache = await caches.open("app-sim-v1");
+      const cache = await caches.open("app-sim-v2");
       return (await cache.keys()).map((r) => r.url).join();
     });
     expect(kept).not.toContain("compart");

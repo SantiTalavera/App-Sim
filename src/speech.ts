@@ -18,6 +18,8 @@ export type Act =
   | "sí o no"
   | "informa"
   | "pregunta"
+  | "no sabe"
+  | "supone"
   | "gestión"
   | "pide"
   | "sin clasificar";
@@ -109,9 +111,56 @@ const third =
 const reported =
   /\b(?:me|nos) (?:dijo|dijeron|confirmo|confirmaron|autorizo)\b|\b(?:hable|consulte|pregunte|cheque[e]?|averigue|confirme|verifique) (?:con|a|al|le|y)\b|\bya (?:lo|la|le|les) (?:\w+ )?(?:consulte|pregunte|averigue|cheque[e]?|vi|hable|confirme)\b/;
 const deal =
-  /\b(?:te|los|las|la|lo|les) (?:agende|agendo|anote|anoto|reserve|reservo|coordine|espero|esperamos)\b|\b(?:coordine|coordinamos|agende|agendamos|agendad[oa]|coordinad[oa])\b|\b(?:quedo|quedamos|queda) (?:\w+ ){0,2}?(?:reservad|agendad|coordinad|confirmad|para el|para las|a las)|\bnos vemos\b|\bvisita (?:confirmada|agendada|coordinada)\b|\b(?:podemos|puedo|podria(?:mos)?) (?:mostr\w+|coordinar\w*|visitar\w*|encontrarnos) .*(?:\d|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)/;
+  /\bya (?:se |le )?(?:la |lo )?(?:envie|mande|pase|presente|transmiti)\b.*\b(?:oferta|propuesta|contraoferta)\b|\b(?:te|los|las|la|lo|les) (?:agende|agendo|anote|anoto|reserve|reservo|coordine|espero|esperamos)\b|\b(?:coordine|coordinamos|agende|agendamos|agendad[oa]|coordinad[oa])\b|\b(?:quedo|quedamos|queda) (?:\w+ ){0,2}?(?:reservad|agendad|coordinad|confirmad|para el|para las|a las)|\bnos vemos\b|\bvisita (?:confirmada|agendada|coordinada)\b|\b(?:podemos|puedo|podria(?:mos)?) (?:mostr\w+|coordinar\w*|visitar\w*|encontrarnos) .*(?:\d|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)/;
 const known =
   "disponible|alquilad[oa]|vendid[oa]|reservad[oa]|senad[oa]|ocupad[oa]|libre|requisitos?|expensas?|garantia|caucion|recibos?|escritura|escriturar|aptos?|apta|metros|m2|mts|ambientes?|dormitorios?|habitaciones|banos?|cocheras?|patio|parrilla|balcon|ascensor|pileta|luminos[oa]|amoblad[oa]|gas|contrato|deposito|comision|honorarios|sellado|anticipo|financiacion|permuta|credito|mascotas?|precio|valor|efectivo|cuotas|dolares|pesos|usd|planta|piso|frente|contrafrente|lote|requisito|direccion|ubicacion|publicacion|opciones|ficha|fotos?|videos?|planos?|pdf|link|detalles?";
+/**
+ * Dice que todavía no tiene el dato. Alcanza a toda la cláusula: en «no sé si
+ * está disponible», «disponible» no informa nada. Negar un hecho sí informa.
+ */
+const unknown = any(
+  "\\bno (?:se|sabemos|sabria\\w*|sabriamos) (?!(?:si|que) (?:te|lo|la|le|ya|viste|vieron)\\b)(?:si|que|cual|cuales|cuanto|cuantos|cuando|donde|como|bien|exacto|exactamente|todavia|aun|nada|decir\\w*|(?:el|la|los|las) (?:" +
+    known +
+    "))\\b",
+  "^(?:(?:la verdad|todavia|aun|por ahora|hoy|yo|che) )*no (?:lo |la |los |las )?(?:se|sabemos|sabria)(?: (?:todavia|aun|bien|la verdad))?$",
+  "\\bno (?:(?:te|le|les|lo|la|se|me) )*(?:puedo|podemos|podria|podriamos|sabria) (?:\\w+ )?(?:confirm|asegur|decir|garantiz|precis|afirm|respond)",
+  "\\bno (?:me|nos) (?:lo |la )?(?:han )?(?:confirm|respond|contest|dijeron|dijo|pas(?:o|aron)|inform|avis|consta)",
+  "\\bno (?:lo |la |los |las )?(?:tengo|tenemos|cuento con|contamos con)(?: \\w+)? (?:(?:el|la|los|las|ese|esa|esos|esas|su) (?:" +
+    known +
+    "|dato|datos|informacion|respuesta|confirmacion)|informacion|novedades|noticias|respuesta|confirmacion|certeza|idea|confirmad\\w+|claro|seguro)\\b",
+  // Negar que uno averiguó, recuerda o tiene a mano el dato no lo informa.
+  "\\bno (?:(?:te|le|les|lo|la|los|las|me|se) )*(?:se decir|hable|hablamos|pude|pudimos|llegue|llegamos|consulte|averigue|pregunte|me acuerdo|acuerdo|recuerdo|encuentro|encontre|(?:voy|vamos) a (?:saber|tener)|sabe|saben)\\b",
+  "\\bno (?:me |nos )?(?:contesto|contestaron|respondio|respondieron|atendio|atendieron)\\b",
+  "\\bno (?:las|los) se\\b|\\bno (?:es|esta|esta del todo) (?:segur|confirmad|definid)|\\b(?:lo|la|los|las) (?:tengo|tenemos) que (?:ver|buscar|preguntar)|\\bno (?:lo|la|los|las) (?:tengo|tenemos)\\b",
+  // Depende de algo que todavía no pasó.
+  "^(?:y |igual )?(?:ni(?: bien)?|apenas|en cuanto|cuando|una vez que|hasta que)\\b.*\\b(?:sep\\w+|teng\\w+|confirm\\w+|consig\\w+|averigu\\w+|respond\\w+|contest\\w+|pas(?:e|en)|dig\\w+)\\b",
+  "\\bno (?:estoy|estamos) (?:\\w+ )?segur|\\bdesconozco\\b|\\bni idea\\b|\\bsin (?:novedades|confirmar|confirmacion)\\b",
+  "\\b(?:tengo|tenemos|tendria|tendriamos|hay|habria|falta|faltaria|deberia|deberiamos|queda|necesito|necesitamos|tienen) (?:que )?(?:\\w+ )?(?:confirm|averigu|consult|chequ|verific|pregunt|revis|fijar|ver (?:si|cual|cuanto|con))\\w*",
+  "\\b(?:estoy|estamos|ando|sigo|seguimos|quedo|quedamos|vengo) (?:\\w+ )?(?:averigu|consult|chequ|verific|confirm|pregunt|esper|a la espera)",
+);
+/** «Creo que sigue disponible»: afirma algo sin certeza. */
+const guess =
+  /\b(?:creo|calculo|supongo|imagino|entiendo) que\b|\b(?:me parece|capaz|dudo que|quizas?|tal vez|(?:estaria|andaria|rondaria|saldria|costaria|quedaria|deberia (?:estar|salir|seguir))n?|supuestamente|probablemente|seguramente|en principio|si no me equivoco|puede ser)\b/;
+/** De qué habla: para ver si contesta lo preguntado o cambia de tema. */
+const topics: [string, RegExp][] = [
+  [
+    "disponible",
+    /\b(?:disponib\w+|sigue|libre|alquilad[oa]|vendid[oa]|reserv\w+|senad[oa]|publicad[oa])\b/,
+  ],
+  [
+    "precio",
+    /\b(?:precio|valor|cuanto (?:sale|vale|cuesta|esta|piden|es)|sale|cuesta|expensas?|usd|dolares|pesos)\b|\$|\d{5}/,
+  ],
+  [
+    "requisitos",
+    /\b(?:requisitos?|garantia|caucion|recibos?|deposito|comision|honorarios)\b/,
+  ],
+  ["pago", /\b(?:financia\w*|credito|aptos?|permuta|cuotas|anticipo)\b/],
+  ["mascotas", /\b(?:mascotas?|perr[oa]s?|gat[oa]s?)\b/],
+  ["visita", /\b(?:visit\w*|ver(?:lo|la)|mostr\w*|conocer)\b/],
+];
+const about = (text: string) =>
+  topics.filter(([, re]) => re.test(text)).map(([name]) => name);
 const facts = any(
   "\\$ ?\\d|\\bu\\$s|\\b\\d[\\d.,]* ?(?:mil|k|lucas|palos|millones|dolares|pesos|usd|m2|mts|metros|ambientes?|dormitorios?|anos?|meses)\\b",
   "\\b(?:son|sale|salen|vale|valen|cuesta|cuestan|piden|pide|esta en|estan en|quedo en|a) (?:unos |solo |en )?\\$?\\d{2,}",
@@ -155,7 +204,9 @@ function parts(t: string): Part[] {
     if (!/[a-z0-9]/.test(text)) continue;
     if (asks) out.push({ text, asks });
     else
-      for (const piece of text.split(/, |,(?=\D)| pero | aunque /))
+      for (const piece of text.split(
+        /, |,(?=\D)| pero | aunque | porque | ya que /,
+      ))
         if (/[a-z0-9]/.test(piece))
           out.push({ text: piece.replace(/^[ .,:]+|[ .,:]+$/g, ""), asks });
   }
@@ -203,11 +254,17 @@ function actOf({ text, asks }: Part): Act {
   )
     return "sí o no";
   if (!own) return "saludo";
+  // «Ya consulté al propietario y espero su respuesta» hizo algo: se pregunta.
+  const done =
+    /\bya (?:lo |la |le |les )?(?:\w+ )?(?:consulte|pregunte|averigue|hable|pedi|envie|mande|pase)\b/.test(
+      own,
+    );
   if (canned.test(text)) return "automático";
   if (handoff.test(text)) return "derivación";
   if (deal.test(own)) return "gestión";
   if (/\bte (?:llamo|llamamos|hago un llamado)\b|\blo llamo\b/.test(own))
     return "llamada";
+  if (unknown.test(own) && !done) return "no sabe";
   const delayed = new RegExp("\\b" + later + "\\b").test(own);
   if (reported.test(own)) return facts.test(own) ? "informa" : "tercero";
   if (sends.test(own))
@@ -224,7 +281,15 @@ function actOf({ text, asks }: Part): Act {
   if (delayed && /\bte \w+/.test(own)) return "promesa";
   // Sin signo, «qué lindo» no pregunta nada: tiene que dirigirse a la persona.
   if (mine.test(own) || (wh.test(own) && toYou.test(own))) return "pregunta";
-  if (facts.test(own)) return "informa";
+  if (facts.test(own)) return guess.test(own) ? "supone" : "informa";
+  // «No tenemos departamentos ahí», «no hay lugar mañana»: negar informa.
+  if (
+    /\bno (?:tengo|tenemos|hay|contamos con|trabajamos|manejamos|hacemos)\b/.test(
+      own,
+    ) &&
+    (place.test(own) || /\b(?:disponib|lugar|turno|horario|nada)/.test(own))
+  )
+    return "informa";
   if (
     /^(?:si|no|sip) /.test(own) &&
     !/^(?:si|no) (?:contame|decime|te|me)\b/.test(own)
@@ -320,6 +385,8 @@ function closed(open: string) {
   );
 }
 
+const actionOf = (act: Act) =>
+  act === "informa" ? actions[0] : act === "pregunta" ? actions[1] : actions[2];
 export type Verdict = { value: "sí" | "duda" | ""; act: Act; action: string };
 /** ¿Este mensaje nuestro empieza a resolver lo que se pidió en `open`? */
 export function resolves(text: string, open: string): Verdict {
@@ -343,15 +410,23 @@ export function resolves(text: string, open: string): Verdict {
     // «Horario de atención, web…» en un mensaje automático no contesta nada.
     if (has("automático") && !/\d{4,}|disponible/.test(strong.text))
       return { value: "", act: "automático", action: "" };
-    return yes(
-      strong.act,
-      strong.act === "informa"
-        ? actions[0]
-        : strong.act === "pregunta"
-          ? actions[1]
-          : actions[2],
-    );
+    // No sabe lo que le preguntaron y ofrece otra cosa: decide la persona.
+    if (has("no sabe")) {
+      const asked = about(clean(open));
+      const told = list
+        .filter((x) => ["informa", "pregunta", "gestión"].includes(x.act))
+        .flatMap((x) => about(x.text));
+      if (asked.length && !told.some((t) => asked.includes(t)))
+        return doubt(strong.act, actionOf(strong.act));
+    }
+    return yes(strong.act, actionOf(strong.act));
   }
+  if (has("supone")) return doubt("supone", actions[0]);
+  // «Las expensas no las sé, pero el alquiler es 400 mil»: algo dio.
+  if (list.some((x) => x.act === "sin clasificar" && /\d/.test(x.text)))
+    if (has("no sabe")) return doubt("sin clasificar");
+  if (has("no sabe") && !has("tercero"))
+    return { value: "", act: "no sabe", action: "" };
   if (has("sí o no")) {
     if (closed(open))
       return has("promesa") || has("tercero")

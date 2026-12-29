@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Sparkles, X } from "lucide-react";
-import { channelName } from "./Capture";
 import {
   clash,
   isPasted,
@@ -14,9 +13,7 @@ import { Choices } from "./Choices";
 import {
   draftKey,
   keepDraft,
-  keepMode,
   nowTime,
-  readMode,
   savedDraft,
   tidy,
   today,
@@ -36,6 +33,7 @@ import {
 } from "./followup";
 import { Intake } from "./Intake";
 import { interpretUpdate } from "./interpret";
+import { channelName, modeOptions } from "./labels";
 import { Messages } from "./Messages";
 import {
   answer,
@@ -97,7 +95,7 @@ export function Follow({
     () => initial ?? savedDraft(id, blankFollow()) ?? blankFollow(),
   );
   const [mode, setMode] = useState<Mode>(() =>
-    given ? "escribir" : initial ? "tocar" : d.notes ? "escribir" : readMode(),
+    given || (!initial && d.notes) ? "escribir" : "tocar",
   );
   const [chat, setChat] = useState(given);
   const [marked, mark] = useState<{ chat: Chat; pick: Marked }>();
@@ -149,7 +147,7 @@ export function Follow({
         : warn("Tocá el mensaje que querés registrar.");
     }
     if (!d.text.trim())
-      return warn("Escribí, dictá o pegá qué pasó, o elegí una captura.");
+      return warn("Escribí o pegá qué pasó, o elegí una captura.");
     if (pasted(d.text)) return set({ text: "" });
     const next = fit(interpretUpdate(d.text, role), target, role);
     if ("answer" in next) {
@@ -191,21 +189,19 @@ export function Follow({
         {target.id} · {nameOf(target)} · Llegó {when(target.events[0], clock())}
         {target.owner !== role && " · La tiene " + target.owner}
       </p>
-      <Choices
-        name="mode"
-        label="Forma de carga"
-        className="segmented"
-        value={mode}
-        options={[
-          ["tocar", "Con botones"],
-          ["escribir", "Texto, chat o captura"],
-        ]}
-        change={(v) => {
-          setMode(v as Mode);
-          keepMode(v as Mode);
-          warn("");
-        }}
-      />
+      {!chat && (
+        <Choices
+          name="mode"
+          label="Forma de carga"
+          className="segmented"
+          value={mode}
+          options={modeOptions}
+          change={(v) => {
+            setMode(v as Mode);
+            warn("");
+          }}
+        />
+      )}
       {asking ? (
         chat ? (
           <>
@@ -239,10 +235,10 @@ export function Follow({
           </>
         ) : (
           <Intake
-            label="Contá qué pasó o traé la conversación"
+            label="Pegá el chat o contá qué pasó"
             value={d.text}
             placeholder="Me respondió a las 1530 y coordinamos una visita"
-            help="Escribí, dictá con el teclado o pegá mensajes copiados de WhatsApp. Solo lo importante. Se lee en este dispositivo; el dictado depende de tu teclado."
+            help="Solo lo importante. Se lee en este dispositivo y los mensajes no se guardan."
             change={(text) => set({ text })}
             enter={read}
             pasted={pasted}
@@ -264,7 +260,7 @@ export function Follow({
                     set({ notes: null });
                   }}
                 >
-                  {chat ? "Volver a los mensajes" : "Editar texto"}
+                  {chat ? "Volver al chat" : "Editar texto"}
                 </button>
               </p>
               <ul>

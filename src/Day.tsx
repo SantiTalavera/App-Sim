@@ -39,16 +39,24 @@ export function openDays({ cases, days }: State, role: string) {
 export const unclosed = (db: State, role: string) =>
   openDays(db, role).filter((d) => d !== today() && !db.days[role + d]);
 
-export const dayName = (day: string) =>
+/** «Hoy», «Ayer», «mié 23» o, con mes, «Mié 23/12». */
+export const dayName = (day: string, full = false) =>
   day === today()
     ? "Hoy"
     : day === yesterday()
       ? "Ayer"
-      : new Intl.DateTimeFormat("es-AR", {
-          weekday: "short",
-          day: "numeric",
-          timeZone: "UTC",
-        }).format(new Date(day + "T00:00:00Z"));
+      : full
+        ? weekday(day)[0].toUpperCase() +
+          weekday(day).slice(1) +
+          " " +
+          day.slice(8) +
+          "/" +
+          day.slice(5, 7)
+        : weekday(day) + " " + Number(day.slice(8));
+const weekday = (day: string) =>
+  new Intl.DateTimeFormat("es-AR", { weekday: "short", timeZone: "UTC" })
+    .format(new Date(day + "T00:00:00Z"))
+    .replace(".", "");
 
 type Props = {
   db: State;
@@ -60,6 +68,9 @@ type Props = {
   send: () => void;
   close: () => void;
 };
+
+/** «ausente» no aclaraba si no trabajó: al reabrir se vuelve a elegir. */
+const chosen = (d?: Closing) => (!d || d.review === "ausente" ? "" : d.review);
 
 /** Primero se cuenta mirando los canales; recién después se compara. */
 export function Day({
@@ -75,20 +86,27 @@ export function Day({
   const days = openDays(db, role);
   const [day, setDay] = useState(initial ?? today());
   const saved = readDay(db.days[role + day]);
-  const [review, setReview] = useState<string>(saved?.review ?? "");
+  const [review, setReview] = useState<string>(chosen(saved));
+  /** Ya vio la diferencia: guardar es una decisión, no un descuido. */
+  const [compared, compare] = useState(false);
   const [count, setCount] = useState(String(saved?.count ?? ""));
   const [checked, check] = useState(false);
+  const [whole, see] = useState(false);
   const [error, warn] = useState("");
-  const loaded = arrivedOn(db.cases, role, day).length;
+  const arrived = arrivedOn(db.cases, role, day);
+  const loaded = arrived.length;
   const pending = db.cases.filter(
     (c) => c.owner === role && situation(c) === "responder",
   );
   const counting = review === "todo" || review === "parte";
   const n = count === "" ? undefined : Number(count);
+  // Ver la lista antes de contar llevaría a contar la lista.
+  const asked = !!review && (!counting || n !== undefined);
   function go(next: string) {
     const d = readDay(db.days[role + next]);
     setDay(next);
-    setReview(d?.review ?? "");
+    setReview(chosen(d));
+    compare(false);
     setCount(String(d?.count ?? ""));
     warn("");
   }
@@ -97,25 +115,27 @@ export function Day({
     if (!review) return warn("Falta indicar si pudiste revisar.");
     if (counting && n === undefined)
       return warn("Falta el número. Si no entró ninguna, poné 0.");
-    if (counting && n! < loaded)
-      return warn(
-        "Ya hay " +
-          loaded +
-          (loaded === 1 ? " cargada" : " cargadas") +
-          " de ese día. Contalas también, o revisá si alguna está repetida.",
-      );
+    if (counting && n !== loaded && !compared) return compare(true);
+    const next = {
+      review: review as Closing["review"],
+      ...(counting ? { count: n } : {}),
+      loaded,
+      saved: Date.now(),
+    };
+    const { before = [], ...last } = saved ?? {};
     save(
       day,
       {
-        review: review as Closing["review"],
-        ...(counting ? { count: n } : {}),
-        saved: Date.now(),
+        ...next,
+        // Volver a cerrar no borra lo que se había declarado.
+        ...("saved" in last ? { before: [...before, last] } : {}),
       },
       checked ? pending.map((c) => c.id) : [],
     );
   }
   const step = (by: number) => {
     warn("");
+    compare(false);
     setCount(String(Math.max(0, (n ?? (by > 0 ? -1 : 0)) + by)));
   };
   return (
@@ -138,6 +158,20 @@ export function Day({
           change={go}
         />
       )}
+      {saved && (
+        <p className="note" role="status">
+          Ya está cerrado
+          {saved.count !== undefined && ": contaste " + saved.count}
+          {saved.count !== undefined &&
+            saved.loaded !== undefined &&
+            " y había " + saved.loaded + " en la lista"}
+          .
+          {saved.loaded !== undefined &&
+            saved.loaded !== loaded &&
+            " Ahora hay " + loaded + "."}{" "}
+          Podés corregirlo; el anterior queda anotado.
+        </p>
+      )}
       <fieldset>
         <legend>¿Pudiste mirar tus chats, llamadas y portales?</legend>
         <Choices
@@ -149,7 +183,7 @@ export function Day({
             ["todo", "Sí, todo"],
             ["parte", "Solo una parte"],
             ["no", "No pude"],
-            ["ausente", "No atendí ese día"],
+            ["libre", "No trabajé ese día"],
           ]}
           change={(v) => {
             warn("");
@@ -182,6 +216,7 @@ export function Day({
               value={count}
               onChange={(e) => {
                 warn("");
+                compare(false);
                 setCount(e.target.value.replace(/\D/g, "").slice(0, 3));
               }}
             />
@@ -195,33 +230,46 @@ export function Day({
             </button>
           </div>
           <span className="help">
-            Contalas mirando tus canales, estén cargadas o no. Quien sigue un
-            pedido anterior no es nueva.
+            Contalas mirando tus canales, estén cargadas o no. Sin las que te
+            derivaron ni quienes siguen un pedido anterior.
           </span>
-          {n !== undefined && n >= loaded && (
-            <p className="note" role="status">
-              {n === 0
-                ? "Queda como un día sin consultas."
-                : n === loaded
-                  ? "Coincide con lo cargado."
-                  : "Hay " +
-                    loaded +
-                    (loaded === 1 ? " cargada" : " cargadas") +
-                    ". " +
-                    (n - loaded === 1
-                      ? "Falta 1."
-                      : "Faltan " + (n - loaded) + ".") +
-                    " Si no llegás a cargarlas, igual sirve saberlo."}
-              {n > loaded && (
-                <button type="button" onClick={() => add(day)}>
-                  Cargar ahora
-                </button>
+          {compared && n !== undefined && (
+            <div className="question gap" role="status">
+              <p>
+                <b>
+                  Contaste {n} y hay {loaded}{" "}
+                  {loaded === 1 ? "cargada" : "cargadas"}.
+                </b>{" "}
+                {n < loaded
+                  ? "Puede haber una repetida, de otro día o que no contaste."
+                  : "Podés cargar lo que falta ahora, más tarde o dejarlo así."}
+              </p>
+              {n < loaded && (
+                <ul className="pendingList">
+                  {arrived.slice(0, 8).map((c) => (
+                    <li key={c.id}>
+                      <span>
+                        <b>{nameOf(c)}</b>
+                        <small>
+                          {c.id} · {when(c.events[0], clock())}
+                        </small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </p>
+              {n > loaded && (
+                <div>
+                  <button type="button" onClick={() => add(day)}>
+                    Cargar ahora
+                  </button>
+                </div>
+              )}
+            </div>
           )}
         </fieldset>
       )}
-      {day === today() && pending.length > 0 && (
+      {asked && day === today() && pending.length > 0 && !compared && (
         <fieldset>
           <legend>
             {pending.length === 1
@@ -229,7 +277,7 @@ export function Day({
               : pending.length + " figuran sin respuesta"}
           </legend>
           <ul className="pendingList">
-            {pending.slice(0, 6).map((c) => (
+            {pending.slice(0, whole ? undefined : 6).map((c) => (
               <li key={c.id}>
                 <span>
                   <b>{nameOf(c)}</b>
@@ -243,10 +291,10 @@ export function Day({
               </li>
             ))}
           </ul>
-          {pending.length > 6 && (
-            <span className="help">
-              Y {pending.length - 6} más en la lista.
-            </span>
+          {pending.length > 6 && !whole && (
+            <button type="button" className="more" onClick={() => see(true)}>
+              Ver las {pending.length - 6} restantes
+            </button>
           )}
           <label className="tick">
             <input
@@ -255,7 +303,9 @@ export function Day({
               checked={checked}
               onChange={(e) => check(e.target.checked)}
             />
-            Me fijé y {pending.length === 1 ? "sigue" : "todas siguen"} así
+            {pending.length === 1
+              ? "Me fijé y sigue así"
+              : "Me fijé en las " + pending.length + " y siguen así"}
           </label>
           <span className="help">No hace falta responderlas para cerrar.</span>
         </fieldset>
@@ -271,7 +321,7 @@ export function Day({
         )}
         <button className="primary save">
           <Check />
-          Guardar cierre
+          {compared ? "Guardar igual" : "Guardar cierre"}
         </button>
       </div>
     </form>

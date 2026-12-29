@@ -1,27 +1,15 @@
-import { Fragment, useEffect, useState, useRef, type FormEvent } from "react";
+import { Fragment, useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Inbox,
   CalendarCheck,
   Plus,
   ChevronDown,
-  ChevronRight,
-  X,
-  MessageCircle,
-  MessageCirclePlus,
-  Phone,
-  Globe2,
-  Building2,
-  House,
-  Trees,
-  Store,
   CircleHelp,
   Check,
-  RotateCcw,
   Flag,
-  CheckCheck,
+  Layers,
   UserRound,
-  Send,
   Search,
   ClipboardPaste,
   FileUp,
@@ -30,88 +18,79 @@ import "@fontsource-variable/manrope/index.css";
 import "./style.css";
 import type { Table } from "./batch";
 import { Capture } from "./Capture";
-import type { Chat } from "./chat";
+import { proposeNext, theirs, type Chat } from "./chat";
 import {
-  asMoment,
   clearDrafts,
   draftKey,
   emptyTime,
   keepDraft,
-  laterDay,
-  ownWhatsApp,
-  lastPassOf,
   nextId,
-  prefer,
-  preferences,
+  ownWhatsApp,
   record,
-  tidy,
-  timeProblem,
   type Draft,
 } from "./draft";
 import { Day, dayName, unclosed } from "./Day";
 import { Detail } from "./Detail";
-import { EventTime } from "./EventTime";
 import { locate, search as find } from "./find";
 import { Fix } from "./Fix";
-import {
-  blankFollow,
-  fit,
-  join,
-  joinProblem,
-  newItem,
-  split,
-  type FollowDraft,
-} from "./followup";
+import { blankFollow, fit, newItem, split, type FollowDraft } from "./followup";
 import { Follow } from "./Follow";
+import { Help, sample } from "./Help";
 import { arrive, install } from "./install";
 import { interpret, interpretUpdate } from "./interpret";
-import { Several } from "./Several";
-import { ticket } from "./study";
-import { Team } from "./Team";
 import {
   answer,
   clock,
-  doubts,
   dayOf,
   duration,
-  when,
   group,
   hit,
-  inconsistency,
   involves,
   lastMove,
+  local,
   nameOf,
+  roles,
+  seed,
   situation,
   situationText,
   steps,
-  key,
-  load,
-  local,
-  parse,
-  roles,
-  seed,
-  title,
-  types,
+  when,
   type Case,
   type State,
 } from "./model";
+import { Row } from "./Row";
+import { Several } from "./Several";
+import { Spaces } from "./Spaces";
+import { Step, type StepName } from "./Step";
+import {
+  backUp,
+  currentSpace,
+  enter,
+  keyOf,
+  load,
+  originOf,
+  parse,
+  prefer,
+  preferences,
+  spaceNames,
+  store,
+  type Space,
+} from "./store";
+import { ticket } from "./study";
+import { Team } from "./Team";
 
 const tabs = ["Sin respuesta", "Respondidas", "Terminadas"];
-const names = {
-  new: "Nueva consulta",
-  several: "Varias consultas",
-  answer: "Primera respuesta",
-  follow: "Novedad",
-  fix: "Corregir",
-  pass: "Derivar consulta",
-  flag: "Enviar a revisión",
-  clear: "Revisar duda",
-  day: "Cierre de jornada",
-  team: "Datos del estudio",
-  guide: "Cómo probar el flujo",
-  reset: "Reiniciar el prototipo",
-};
-type Modal = keyof typeof names;
+type Modal =
+  | StepName
+  | "new"
+  | "several"
+  | "answer"
+  | "follow"
+  | "fix"
+  | "day"
+  | "team"
+  | "guide"
+  | "spaces";
 type Session = {
   id: number;
   fromList?: boolean;
@@ -126,16 +105,6 @@ type Session = {
   carry?: Pick<Draft, "channel" | "start">;
   notice?: { text: string; undo: () => void };
 };
-const typeIcon = (type: string) =>
-  type === "Departamento"
-    ? Building2
-    : type === "Terreno"
-      ? Trees
-      : type === "Local"
-        ? Store
-        : House;
-const channelIcon = (ch: string) =>
-  ch === "Portal" ? Globe2 : ch === "Teléfono" ? Phone : MessageCircle;
 const order = [
   "responder",
   "toca",
@@ -154,10 +123,12 @@ function heading(c: Case, tab: number, today: string) {
       }[situation(c) as string] ?? "Sin nada pendiente"
     );
   if (tab === 2) return "";
-  return dayOf(c.events[0]) === today ? "Hoy" : "De días anteriores";
+  const day = dayOf(c.events[0]);
+  return day === today ? "Hoy" : dayName(day, true);
 }
 function App() {
-  const [db, save] = useState<State>(load);
+  const [space, setSpace] = useState(currentSpace);
+  const [db, save] = useState<State>(() => load(space));
   const [now, setNow] = useState(clock);
   const [role, setRole] = useState(() => {
     const { role } = preferences();
@@ -174,11 +145,9 @@ function App() {
     undo: () => void;
     name?: string;
   }>();
-  const [error, warn] = useState("");
   const [offline, volatile] = useState(false);
   const [search, filter] = useState("");
   const [doubtful, review] = useState(false);
-  const [passTime, setPass] = useState(emptyTime);
   const [session, setSession] = useState<Session>({ id: 0 });
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -186,12 +155,8 @@ function App() {
     return () => clearInterval(t);
   }, []);
   useEffect(() => {
-    try {
-      localStorage.setItem(key, JSON.stringify(db));
-    } catch {
-      volatile(true);
-    }
-  }, [db]);
+    volatile(!store(space, db));
+  }, [space, db]);
   useEffect(() => {
     if (!message) return;
     const t = setTimeout(
@@ -205,12 +170,16 @@ function App() {
   }, [message, last]);
   useEffect(() => {
     if (modal) ref.current?.showModal();
-    else ref.current?.close();
+    else {
+      ref.current?.close();
+      // Los chats y las capturas no quedan en memoria al cerrar.
+      setSession(({ id }) => ({ id }));
+    }
   }, [modal]);
   useEffect(() => {
     // Otra pestaña guardó algo: se toma en vez de pisarlo.
     const sync = (e: StorageEvent) => {
-      if (e.key !== key || !e.newValue) return;
+      if (e.key !== keyOf(space) || !e.newValue) return;
       try {
         save(parse(e.newValue));
       } catch {
@@ -218,10 +187,8 @@ function App() {
       }
     };
     addEventListener("storage", sync);
-    // Pide que el teléfono no borre los registros si le falta espacio.
-    void navigator.storage?.persist?.().catch(() => {});
     return () => removeEventListener("storage", sync);
-  }, []);
+  }, [space]);
   useEffect(() => {
     // Con la bandeja a la vista, pegar alcanza para empezar.
     const paste = (e: ClipboardEvent) => {
@@ -239,6 +206,8 @@ function App() {
     return () => removeEventListener("paste", paste);
   }, []);
   useEffect(() => {
+    // Pide que el teléfono no borre los registros si le falta espacio.
+    void navigator.storage?.persist?.().catch(() => {});
     void arrive().then((incoming) => incoming && show("new", incoming));
   }, []);
   const mine = db.cases.filter((x) => x.owner === role);
@@ -262,13 +231,10 @@ function App() {
           );
   // Nada se elige solo: una ficha abierta invita a cargar ahí lo que es de otra.
   const item = known.find((x) => x.id === focus);
-  const first = item?.events[0];
   const missed = unclosed(db, role);
   const today = local(now).slice(0, 10);
   const dayKey = role + today;
   function show(m: Modal, next: Omit<Session, "id"> = {}) {
-    warn("");
-    setPass(emptyTime());
     setSession((s) => ({ ...next, id: s.id + 1 }));
     setModal(m);
   }
@@ -279,6 +245,22 @@ function App() {
     review(false);
     setMobile(detail);
     window.scrollTo(0, 0);
+  }
+  /** Cambia de lista sin tocar la anterior, que ya está guardada. */
+  function move(next: Space) {
+    enter(next);
+    setSpace(next);
+    save(load(next));
+    setLast(undefined);
+    view();
+  }
+  function replace(next: State, text: string) {
+    clearDrafts();
+    save(next);
+    setLast(undefined);
+    view();
+    toast(text);
+    setModal(null);
   }
   function publish(c: Case, msg: string, redirect = false) {
     save({ ...db, cases: [c, ...db.cases.filter((y) => y.id !== c.id)] });
@@ -301,9 +283,9 @@ function App() {
       if (target) view(group(target), target.id, mobile);
       else view();
       show(target ? "answer" : "new", {
-        ...session,
+        fromList: session.fromList,
+        carry: session.carry,
         initial: draft,
-        notice: undefined,
       });
     };
     const done = answer(c);
@@ -339,6 +321,7 @@ function App() {
   }
   /** Guarda en un paso solo las candidatas marcadas. */
   function saveSeveral(drafts: Draft[]) {
+    const { batch } = session;
     const cases = drafts.reduce(
       (all, d) => [record(d, role, all), ...all],
       db.cases,
@@ -359,7 +342,7 @@ function App() {
         save(db);
         toast("");
         setLast(undefined);
-        show("several", { batch: session.batch });
+        show("several", { batch });
       },
     });
     setModal(null);
@@ -380,10 +363,29 @@ function App() {
   function resume(c: Case, draft: Draft, chat?: Chat) {
     keepDraft(draftKey(role));
     setFocus(c.id);
-    if (chat)
+    if (chat) {
+      // Volver a traer el mismo chat no agrega nada: se dice y listo.
+      const next = proposeNext(chat.messages, theirs, c);
+      const pending = !answer(c) && c.owner === role;
+      if (
+        next.reply < 0 &&
+        next.maybe === undefined &&
+        (pending || next.arrival < 0)
+      ) {
+        view(group(c), c.id, true);
+        toast(
+          c.id +
+            (pending
+              ? " sigue sin respuesta. No agregué nada"
+              : " ya tenía todo lo de este chat. No agregué nada"),
+        );
+        setLast(undefined);
+        return setModal(null);
+      }
       return show(answer(c) || c.owner !== role ? "follow" : "answer", {
         chat,
       });
+    }
     const item = { ...newItem(steps.wrote), time: draft.start };
     show("follow", {
       follow: { ...blankFollow(), items: [item], via: draft.channel },
@@ -397,6 +399,14 @@ function App() {
       view(group(old), old.id, true);
       return toast("Ya la tenías: es " + old.id);
     }
+    const origin = originOf(space);
+    // Un ejemplo nunca entra en otra lista, ni otra cosa en los ejemplos.
+    if (c.origin !== origin && [c.origin, origin].includes("ejemplos"))
+      return toast(
+        c.origin === "ejemplos"
+          ? "Es un ejemplo. Pasá a la lista Ejemplos para recibirlo"
+          : "No es un ejemplo. Cambiá de lista para recibirlo",
+      );
     const taken = db.cases.some((x) => x.id === c.id);
     const next = {
       ...c,
@@ -417,6 +427,7 @@ function App() {
         ". Llegó " +
         when(c.events[0], clock()) +
         ".",
+      originOf(space),
     );
     try {
       if (navigator.share && matchMedia("(pointer: coarse)").matches)
@@ -438,92 +449,17 @@ function App() {
     setLast(undefined);
     setModal(null);
   }
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const values = new FormData(e.currentTarget);
-    const get = (k: string) => String(values.get(k) ?? "");
-    const real = clock();
-    setNow(real);
-    if (modal === "reset") {
-      const empty = get("start") === "vacia";
-      save(empty ? { cases: [], days: {} } : seed());
-      clearDrafts();
-      view();
-      toast(empty ? "Lista vacía" : "Ejemplos restaurados");
-      setModal(null);
-      return;
-    }
-    if (modal === "guide") {
-      setModal(null);
-      return;
-    }
-    if (!item || !first) return;
-    const c = { ...item, events: [...item.events] };
-    if (modal === "pass") {
-      const dest = get("dest");
-      const day = laterDay(passTime, dayOf(first));
-      const end = asMoment({ ...passTime, day, time: tidy(passTime.time) });
-      if (!Number.isFinite(end.at))
-        return warn(
-          "Falta el día o la hora del pase. Van 4 números, como 1015.",
-        );
-      const order = timeProblem(first, end, lastPassOf(item));
-      if (order) return warn(order.text);
-      if (get("ack"))
-        c.events.push(hit("Acuse", end, role, "Aviso de derivación"));
-      c.events.push(hit("Pase", end, role, "A " + dest));
-      const wrong = inconsistency(c);
-      if (wrong) return warn(wrong);
-      c.owner = dest;
-      publish(c, c.id + " pasó a " + dest, true);
+  function step(c: Case, text: string) {
+    setNow(clock());
+    const passed = modal === "pass";
+    publish(c, text, passed);
+    if (passed)
       setLast({
-        after: {
-          ...db,
-          cases: [c, ...db.cases.filter((y) => y.id !== c.id)],
-        },
+        after: db,
         name: "Avisarle",
         undo: () => void hand(c),
       });
-    } else if (modal === "flag") {
-      c.doubt = get("reason");
-      c.events.push(hit("Revisión", real, role, c.doubt));
-      publish(c, "Marcada para revisión");
-    } else if (modal === "clear" && get("verdict") !== "ok") {
-      const main = db.cases.find((x) => x.id === get("verdict"));
-      const problem = joinProblem(item, main, db.cases);
-      if (problem) return warn(problem);
-      publish(
-        join(item, main!.id, role),
-        item.id + " quedó unida a " + main!.id,
-      );
-    } else if (modal === "clear") {
-      c.doubt = undefined;
-      c.events.push(
-        hit("Aclaración", real, role, "Duda aclarada con el titular"),
-      );
-      publish(c, "Revisión registrada");
-    }
   }
-  const select = (
-    caption: string,
-    name: string,
-    options: string[],
-    initial?: string,
-  ) => (
-    <label>
-      {caption}
-      <select name={name} required defaultValue={initial ?? ""}>
-        {!initial && (
-          <option disabled value="">
-            Elegí una opción
-          </option>
-        )}
-        {options.map((x) => (
-          <option key={x}>{x}</option>
-        ))}
-      </select>
-    </label>
-  );
   const summary = new Intl.DateTimeFormat("es-AR", {
     weekday: "long",
     day: "numeric",
@@ -558,18 +494,18 @@ function App() {
           </button>
         </div>
         <div className="foot">
+          <button onClick={() => show("spaces")}>
+            <Layers />
+            Cambiar de lista
+          </button>
           <button onClick={() => show("guide")}>
             <CircleHelp />
-            Cómo probar
-          </button>
-          <button onClick={() => show("reset")}>
-            <RotateCcw />
-            Reiniciar demo
+            Ayuda
           </button>
         </div>
         <button
           className="compact"
-          aria-label="Cómo probar"
+          aria-label="Ayuda"
           onClick={() => show("guide")}
         >
           <CircleHelp />
@@ -585,6 +521,7 @@ function App() {
               setRole(e.target.value);
               prefer({ role: e.target.value });
               view();
+              setLast(undefined);
               toast("Vista de " + e.target.value);
             }}
           >
@@ -599,7 +536,15 @@ function App() {
           <div>
             <div className="tagline">
               <span>Prototipo</span>
-              {summary}
+              <button
+                className={"space " + space}
+                aria-label={"Lista en uso: " + spaceNames[space]}
+                onClick={() => show("spaces")}
+              >
+                {spaceNames[space]}
+                <ChevronDown size={14} />
+              </button>
+              <i>{summary}</i>
             </div>
             <h1>Consultas</h1>
           </div>
@@ -642,7 +587,11 @@ function App() {
                 onClick={() => show("day", { day: missed[0] })}
               >
                 <CalendarCheck size={15} />
-                Sin cierre: {missed.slice(0, 3).map(dayName).join(", ")}
+                Sin cierre:{" "}
+                {missed
+                  .slice(0, 3)
+                  .map((d) => dayName(d))
+                  .join(", ")}
                 {missed.length > 3 && " y " + (missed.length - 3) + " más"}
               </button>
             )}
@@ -668,81 +617,38 @@ function App() {
                 </span>
               </div>
             )}
-            {list.map((c, i) => {
-              const Icon = typeIcon(c.type),
-                Channel = channelIcon(c.events[0].detail);
-              const state = situation(c);
-              const head = query || doubtful ? "" : heading(c, tab, today);
-              const before = i ? heading(list[i - 1], tab, today) : "";
-              return (
-                <Fragment key={c.id}>
-                  {head && head !== before && (
-                    <h3 className="divider">{head}</h3>
-                  )}
-                  <div
-                    className={"record " + (c.id === item?.id ? "chosen" : "")}
-                  >
-                    <button className="openRecord" onClick={() => choose(c)}>
-                      <span
-                        className={"square tone" + (types.indexOf(c.type) % 4)}
-                      >
-                        <Icon size={23} />
-                      </span>
-                      <span className="copy">
-                        <small>
-                          {c.id} · {c.op}
-                        </small>
-                        <strong>{nameOf(c)}</strong>
-                        <span className="sub">
-                          <Channel size={14} />
-                          {c.ref && c.type !== "Sin determinar"
-                            ? title(c)
-                            : c.events[0].detail}
-                        </span>
-                        {(query || doubtful) && (
-                          <span className="sub">
-                            {c.owner === role
-                              ? situationText[state]
-                              : "La tiene " + c.owner}
-                          </span>
-                        )}
-                        {c.doubt && (
-                          <span className="sub warn">
-                            <Flag size={13} />
-                            {c.doubt}
-                          </span>
-                        )}
-                      </span>
-                      <span className="edge">
-                        {when(c.events[0], now)}
-                        {state !== "responder" && <ChevronRight size={17} />}
-                      </span>
-                    </button>
-                    {!news && c.owner === role && group(c) < 2 && (
-                      <button
-                        className="quick"
-                        aria-label={
-                          (answer(c) ? "Novedad " : "Ya respondí ") + c.id
-                        }
-                        onClick={() => {
-                          setFocus(c.id);
-                          show(answer(c) ? "follow" : "answer", {
-                            fromList: true,
-                          });
-                        }}
-                      >
-                        {answer(c) ? (
-                          <MessageCirclePlus size={16} />
-                        ) : (
-                          <CheckCheck size={16} />
-                        )}
-                        {answer(c) ? "Novedad" : "Ya respondí"}
-                      </button>
+            <div className="list">
+              {list.map((c, i) => {
+                const head = query || doubtful ? "" : heading(c, tab, today);
+                const before = i ? heading(list[i - 1], tab, today) : "";
+                return (
+                  <Fragment key={c.id}>
+                    {head && head !== before && (
+                      <h3 className="divider">{head}</h3>
                     )}
-                  </div>
-                </Fragment>
-              );
-            })}
+                    <Row
+                      item={c}
+                      role={role}
+                      now={now}
+                      chosen={c.id === item?.id}
+                      dated={!!head && tab === 0}
+                      mixed={!!query || doubtful}
+                      open={() => choose(c)}
+                      act={
+                        news || c.owner !== role
+                          ? undefined
+                          : () => {
+                              setFocus(c.id);
+                              show(answer(c) ? "follow" : "answer", {
+                                fromList: true,
+                              });
+                            }
+                      }
+                    />
+                  </Fragment>
+                );
+              })}
+            </div>
             {query && (news || !list.length) && (
               <button
                 className="outline asNew"
@@ -756,16 +662,35 @@ function App() {
               <div className="empty">
                 <Inbox size={36} />
                 <h3>
-                  {query ? "Sin coincidencias" : "Sin consultas en esta vista"}
+                  {query
+                    ? "Sin coincidencias"
+                    : mine.length
+                      ? [
+                          "Nada sin responder",
+                          "Ninguna respondida",
+                          "Ninguna terminada",
+                        ][tab]
+                      : "Todavía no hay consultas"}
                 </h3>
                 <p>
                   {query
-                    ? "Probá con la hora del primer mensaje, como 1012, la zona o la seña."
-                    : "Podés registrar una consulta o cambiar de perfil."}
+                    ? "Probá con la hora en que llegó, como 1012, la zona o la seña."
+                    : mine.length
+                      ? ""
+                      : "Pegá un chat, elegí una captura o contá qué pasó."}
                 </p>
               </div>
             )}
-            <div className="legend">Datos ficticios · Guardado local</div>
+            <div className="legend">
+              {
+                {
+                  ejemplos: "Consultas inventadas",
+                  practica: "Práctica",
+                  anteriores: "Registros de una versión anterior",
+                }[space]
+              }{" "}
+              · Guardado solo en este dispositivo
+            </div>
           </section>
           {item ? (
             <Detail
@@ -941,167 +866,50 @@ function App() {
             close={() => setModal(null)}
           />
         )}
-        {modal === "team" && <Team db={db} close={() => setModal(null)} />}
-        {modal &&
-          modal !== "day" &&
-          modal !== "team" &&
-          modal !== "new" &&
-          modal !== "several" &&
-          modal !== "answer" &&
-          modal !== "follow" &&
-          modal !== "fix" && (
-            <form key={modal} onSubmit={submit} onChange={() => warn("")}>
-              <div className="modalHead">
-                <h2 id="heading">{names[modal]}</h2>
-                <button
-                  type="button"
-                  aria-label="Cerrar"
-                  onClick={() => setModal(null)}
-                >
-                  <X />
-                </button>
-              </div>
-              {["pass", "flag", "clear"].includes(modal) && item && first && (
-                <p className="hint">
-                  {item.id} · {nameOf(item)} · {when(first, now)}
-                </p>
-              )}
-              {modal === "pass" && item && first && (
-                <>
-                  {select(
-                    "Derivar a",
-                    "dest",
-                    roles.filter((r) => r !== role),
-                  )}
-                  <EventTime
-                    name="end"
-                    legend="¿Cuándo la derivaste?"
-                    exact
-                    draft={passTime}
-                    day={laterDay(passTime, dayOf(first))}
-                    change={setPass}
-                  />
-                  {!answer(item) && (
-                    <label className="tick">
-                      <input type="checkbox" name="ack" />
-                      Avisé al interesado en ese momento
-                    </label>
-                  )}
-                  <p className="help">
-                    {answer(item)
-                      ? "Cambia quién la sigue. La primera atención no se modifica."
-                      : "La ficha pasará a la otra bandeja y la espera seguirá desde el arribo original."}
-                  </p>
-                </>
-              )}
-              {modal === "flag" && (
-                <>
-                  {select("¿Qué hay que verificar?", "reason", doubts)}
-                  <p>
-                    La consulta sigue en su bandeja con una marca para revisar.
-                  </p>
-                </>
-              )}
-              {modal === "clear" && item && (
-                <>
-                  <label>
-                    ¿Qué verificaste sobre «{item.doubt}»?
-                    <select name="verdict" defaultValue="ok">
-                      <option value="ok">
-                        Está aclarada, la ficha es válida
-                      </option>
-                      {known
-                        .filter((c) => c.id !== item.id && !c.same)
-                        .map((c) => (
-                          <option key={c.id} value={c.id}>
-                            Es la misma que {c.id} · {nameOf(c)} ·{" "}
-                            {when(c.events[0], now)}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <p className="help">
-                    Si es la misma, esta ficha se conserva unida a la otra y
-                    deja de sumar un arribo. Se puede separar después.
-                  </p>
-                </>
-              )}
-              {modal === "guide" && (
-                <>
-                  <p>
-                    Usá datos ficticios. Todo queda en este navegador. Cambiar
-                    el perfil simula la vista de otra persona.
-                  </p>
-                  <ol>
-                    <li>
-                      Tocá Nueva y pegá un chat, elegí una captura o contalo en
-                      una frase. También podés pegar varios chats juntos. Con
-                      botones se carga a mano.
-                    </li>
-                    <li>
-                      Si la consulta ya estaba en la lista, tocá Ya respondí
-                      cuando la contestes. No hace falta cargar cada mensaje.
-                    </li>
-                    <li>
-                      Para derivar, abrí la consulta y tocá Derivar. Cambiá de
-                      perfil para verla del otro lado.
-                    </li>
-                    <li>
-                      En el cuadro de búsqueda escribí 1012 para encontrar una
-                      consulta por su hora, o «el del departamento respondió
-                      1530» para contar una novedad.
-                    </li>
-                    <li>
-                      Al final del día, en Jornada, contá cuántas te entraron.
-                      El lápiz de cada hecho corrige sin borrar lo anterior.
-                    </li>
-                  </ol>
-                  <button
-                    type="button"
-                    className="outline"
-                    onClick={() => show("reset")}
-                  >
-                    <RotateCcw />
-                    Reiniciar demo
-                  </button>
-                </>
-              )}
-              {modal === "reset" && (
-                <>
-                  <p>Se borra todo lo cargado en este navegador.</p>
-                  <label className="tick">
-                    <input
-                      type="radio"
-                      name="start"
-                      value="ejemplos"
-                      defaultChecked
-                    />
-                    Volver a los ejemplos ficticios
-                  </label>
-                  <label className="tick">
-                    <input type="radio" name="start" value="vacia" />
-                    Empezar con la lista vacía
-                  </label>
-                </>
-              )}
-              {error && (
-                <p className="error" role="alert">
-                  {error}
-                </p>
-              )}
-              <button className="primary save">
-                {modal === "pass" ? <Send /> : <Check />}
-                {
-                  {
-                    pass: "Confirmar pase",
-                    flag: "Enviar a revisión",
-                    clear: "Confirmar revisión",
-                    reset: "Reiniciar",
-                    guide: "Entendido",
-                  }[modal]
-                }
-              </button>
-            </form>
+        {modal === "team" && (
+          <Team db={db} origin={originOf(space)} close={() => setModal(null)} />
+        )}
+        {modal === "spaces" && (
+          <Spaces
+            space={space}
+            db={db}
+            enter={(next) => {
+              move(next);
+              toast("Estás en " + spaceNames[next]);
+              setModal(null);
+            }}
+            restore={() => replace(seed(), "Ejemplos restaurados")}
+            empty={() => {
+              backUp(db);
+              replace({ cases: [], days: {} }, "Práctica vacía");
+            }}
+            recover={(old) => replace(old, "Práctica recuperada")}
+            close={() => setModal(null)}
+          />
+        )}
+        {modal === "guide" && (
+          <Help
+            tryChat={() => {
+              if (space !== "ejemplos") move("ejemplos");
+              show("new", { incoming: { text: sample(), files: [] } });
+            }}
+            spaces={() => show("spaces")}
+            data={() => show("team")}
+            close={() => setModal(null)}
+          />
+        )}
+        {(modal === "pass" || modal === "flag" || modal === "clear") &&
+          item && (
+            <Step
+              key={session.id}
+              what={modal}
+              item={item}
+              role={role}
+              known={known}
+              cases={db.cases}
+              save={step}
+              close={() => setModal(null)}
+            />
           )}
       </dialog>
     </div>

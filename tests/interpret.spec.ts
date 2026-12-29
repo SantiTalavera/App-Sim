@@ -319,3 +319,16 @@ test("los reclamos de inquilinos y los trabajos de proveedores se preguntan", ()
   ])
     expect(request(text), text).toBe("fuerte");
 });
+
+test("no saber no es informar, y una negativa concreta sí", () => {
+  const open = "Sigue disponible la casa de Gonnet?";
+  for (const [text, value] of [
+    ["Todavía no sé si está disponible, te confirmo mañana", ""],
+    ["No tengo esa información por ahora", ""],
+    ["No está disponible, se reservó ayer.", "sí"],
+    ["No, ya se alquiló", "sí"],
+  ])
+    expect([text, resolves(text, open).value]).toEqual([text, value]);
+  // Una suposición no se cuenta sin preguntar.
+  expect(resolves("Creo que sigue disponible", open).value).toBe("duda");
+});

@@ -15,11 +15,13 @@ import {
   type Hit,
   type Moment,
 } from "./model";
+import { draftSpace } from "./store";
 
 /** Hora dicha sin precisión: se ofrece para confirmar, nunca se completa sola. */
 export type Hint = { said: string; options: string[]; about: boolean };
 /** La hora no se leyó con seguridad en una captura. */
 export const unseen = "la hora de la captura";
+export const unread = "No se ve en la captura";
 /** El pedido empezó antes de lo que muestra la conversación traída. */
 export const earlierThan = "el primer pedido";
 export type TimeDraft = {
@@ -47,6 +49,8 @@ export type Draft = {
   text: string;
   // null mientras el texto no se haya interpretado.
   notes: string[] | null;
+  /** Fichas que la persona ya dijo que son otra consulta. */
+  apart?: string[];
   how?: How;
   /** Lo que se dijo, para revisar una lista. Vive en memoria: no se guarda. */
   said?: string[];
@@ -293,7 +297,7 @@ function readDrafts(): Record<string, object> {
   }
 }
 export const draftKey = (role: string, target?: Case) =>
-  role + "/" + (target?.id ?? "nueva");
+  draftSpace() + role + "/" + (target?.id ?? "nueva");
 /** `base` completa los campos que un borrador anterior todavía no tenía. */
 export function savedDraft<T extends object>(id: string, base: T) {
   const saved = readDrafts()[id];
@@ -309,47 +313,23 @@ export function keepDraft(id: string, draft?: object) {
     /* Modo sin persistencia */
   }
 }
+/** Descarta los borradores del conjunto en uso. */
 export function clearDrafts() {
-  try {
-    localStorage.removeItem(store);
-  } catch {
-    /* Modo sin persistencia */
-  }
+  for (const id of Object.keys(readDrafts()))
+    if (id.startsWith(draftSpace())) keepDraft(id);
 }
 export type Mode = "tocar" | "escribir";
 export function readMode(): Mode {
   try {
-    if (localStorage.getItem(modeStore) === "escribir") return "escribir";
+    if (localStorage.getItem(modeStore) === "tocar") return "tocar";
   } catch {
     /* Modo sin persistencia */
   }
-  return "tocar";
+  return "escribir";
 }
 export function keepMode(mode: Mode) {
   try {
     localStorage.setItem(modeStore, mode);
-  } catch {
-    /* Modo sin persistencia */
-  }
-}
-
-/** Preferencias de este teléfono. Nunca se envían con los datos. */
-const own = "app-sim.preferencias.v1";
-type Preferences = {
-  role?: string;
-  /** Cómo figura quien usa este teléfono en sus propios chats. */
-  name?: string;
-};
-export function preferences(): Preferences {
-  try {
-    return JSON.parse(localStorage.getItem(own) ?? "{}");
-  } catch {
-    return {};
-  }
-}
-export function prefer(patch: Preferences) {
-  try {
-    localStorage.setItem(own, JSON.stringify({ ...preferences(), ...patch }));
   } catch {
     /* Modo sin persistencia */
   }

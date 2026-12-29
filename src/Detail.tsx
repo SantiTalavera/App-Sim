@@ -27,6 +27,7 @@ import {
   type Case,
   type Hit,
 } from "./model";
+import { channelName } from "./labels";
 import { Scene } from "./Scene";
 
 type Props = {
@@ -108,7 +109,7 @@ export function Detail({
           )}
         </div>
         <p className="origin">
-          Llegó {when(first, now)} · {first.detail}
+          Llegó {when(first, now)} · {channelName(first.detail)}
           <br />
           {mine ? "La tenés vos" : "La tiene " + item.owner}
         </p>
@@ -239,6 +240,7 @@ export function Detail({
                       .replace(greeting + " · ", "")
                       .split(" · ")
                       .filter((x) => x !== eventName(event))
+                      .map(channelName)
                       .concat(event.by)
                       .join(" · ")}
                   </p>

@@ -7,7 +7,7 @@ const at = (day: number, time: string) =>
   Date.parse(`2026-12-${day}T${time}:00-03:00`);
 const cases = (page: Page): Promise<Case[]> =>
   page.evaluate(
-    () => JSON.parse(localStorage.getItem("app-sim.prototipo.v1")!).cases,
+    () => JSON.parse(localStorage.getItem("app-sim.ejemplos.v1")!).cases,
   );
 const one = async (page: Page, id = "AS-053") =>
   (await cases(page)).find((c) => c.id === id)!;
@@ -50,6 +50,9 @@ async function news(page: Page, step: string, time: string) {
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-12-22T17:00:00-03:00"));
+  await page.addInitScript(() =>
+    localStorage.setItem("app-sim.modalidad.v1", "tocar"),
+  );
   await page.goto(pathToFileURL(process.cwd() + "/dist/index.html").href);
 });
 
@@ -136,7 +139,7 @@ test("casos 3 y 7: al otro día y varios días después siguen disponibles", asy
   await add(page, "1100");
   await page.clock.setFixedTime(new Date("2026-12-26T10:00:00-03:00"));
   await page.reload();
-  await expect(page.locator(".divider")).toHaveText(["De días anteriores"]);
+  await expect(page.locator(".divider")).toHaveText(["Mar 22/12"]);
   await expect(page.locator(".record", { hasText: "AS-054" })).toBeVisible();
   expect(count(await one(page, "AS-054"), "Cierre")).toBe(0);
   await box(page).fill("terraza");
@@ -196,6 +199,7 @@ test("caso 5: otro canal continúa la misma ficha, o se une si ya se duplicó", 
   await page.getByRole("button", { name: /^Nueva/ }).click();
   await page.locator("[name=start]").fill("1140");
   await page.locator("[name=ref]").fill("aviso 4512");
+  await page.locator(".twins summary").click();
   await page.locator(".twins button", { hasText: "AS-053" }).click();
   await expect(page.locator("[name=time0]")).toHaveValue("11:40");
   await save(page);
@@ -344,6 +348,7 @@ test("los datos de la versión anterior se abren sin cambios", async ({
         ],
       };
       localStorage.setItem("app-sim.prototipo.v1", JSON.stringify(old));
+      localStorage.removeItem("app-sim.preferencias.v1");
       localStorage.setItem(
         "app-sim.borradores.v1",
         JSON.stringify({ "Oficina/nueva": { channel: "Portal", op: "Venta" } }),
@@ -356,4 +361,12 @@ test("los datos de la versión anterior se abren sin cambios", async ({
   await page.getByRole("button", { name: /^Nueva/ }).click();
   await expect(page.locator("[name=channel][value=Portal]")).toBeChecked();
   await expect(page.locator("[name=ref]")).toHaveValue("");
+  // Pasar a otra lista no los borra ni los mezcla.
+  await page.getByLabel("Cerrar").click();
+  await page.locator(".space").click();
+  await page.getByRole("button", { name: /^Práctica/ }).click();
+  await expect(page.locator(".record")).toHaveCount(0);
+  await page.locator(".space").click();
+  await page.getByRole("button", { name: /^Registros anteriores/ }).click();
+  await expect(page.locator(".record")).toHaveCount(1);
 });

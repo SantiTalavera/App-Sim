@@ -1,23 +1,19 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, ListPlus, Pencil, Sparkles, X } from "lucide-react";
+import { Check, Pencil, Sparkles, X } from "lucide-react";
+import { Alike } from "./Alike";
+import { ByHand } from "./ByHand";
 import {
   blank,
   draftKey,
   greeting,
   keepDraft,
   keepMode,
-  laterDay,
   moments,
-  needsSameMinute,
-  personal,
   ownWhatsApp,
-  prefer,
-  preferences,
   problems,
   readMode,
   savedDraft,
   tidy,
-  viaOf,
   type Draft,
   type Mode,
 } from "./draft";
@@ -25,6 +21,7 @@ import { readTable, splitBatch, type Table } from "./batch";
 import {
   clash,
   conversations,
+  holds,
   isPasted,
   propose as pickFrom,
   others,
@@ -39,48 +36,19 @@ import {
   type Pick as Marked,
 } from "./chat";
 import { Choices } from "./Choices";
-import { EventTime } from "./EventTime";
-import { lookSame, similar } from "./find";
 import { fit } from "./followup";
 import { Intake } from "./Intake";
 import { interpret, interpretUpdate } from "./interpret";
+import { modeOptions } from "./labels";
 import { Messages } from "./Messages";
+import { answer, clock, duration, nameOf, when, type Case } from "./model";
+import { prefer, preferences } from "./store";
+import { plain } from "./spoken";
 import { readTicket } from "./study";
 import { Summary } from "./Summary";
-import {
-  actions,
-  answer,
-  channels,
-  clock,
-  dayOf,
-  doubts,
-  duration,
-  nameOf,
-  types,
-  when,
-  zones,
-  type Case,
-} from "./model";
-import { plain } from "./spoken";
 
-export const channelOptions: [string, string][] = [
-  [channels[0], "WhatsApp oficina"],
-  [channels[1], "WhatsApp asesor"],
-  [channels[2], "Portal"],
-  [channels[3], "Teléfono"],
-  [channels[4], "Redes"],
-];
-export const actionOptions: [string, string][] = [
-  [actions[0], "Dar información"],
-  [actions[1], "Pedir un dato necesario"],
-  [actions[2], "Hacer una gestión"],
-  [greeting, "Solo saludar o avisar"],
-];
-const unset = "Sin determinar";
 /** «El de la casa volvió a escribir» habla de algo ya cargado. */
 const later = /\b(?:volvio|volvieron) a\b|\bconfirmo que\b|^(?:el|la|lo) del? /;
-export const channelName = (c: string) =>
-  channelOptions.find(([v]) => v === c)?.[1] ?? c;
 
 type Props = {
   role: string;
@@ -135,14 +103,14 @@ export function Capture(props: Props) {
   const id = draftKey(role, target);
   const fresh = () => ({ ...blank(ownWhatsApp(role)), ...carry });
   // Lo que llega de afuera no toca una carga a medio hacer.
-  const apart = nested || !!incoming || !!given;
+  const aside = nested || !!incoming || !!given;
   const [recovered, setRecovered] = useState(
-    () => !initial && !apart && !!savedDraft(id, blank()),
+    () => !initial && !aside && !!savedDraft(id, blank()),
   );
   const [d, setDraft] = useState<Draft>(() =>
     incoming
       ? { ...fresh(), text: incoming.text }
-      : (initial ?? (apart ? undefined : savedDraft(id, blank())) ?? fresh()),
+      : (initial ?? (aside ? undefined : savedDraft(id, blank())) ?? fresh()),
   );
   const [mode, setMode] = useState<Mode>(() =>
     incoming || given
@@ -164,20 +132,17 @@ export function Capture(props: Props) {
   }>();
   /** Correcciones hechas sobre el resumen. */
   const [over, setOver] = useState<Partial<Draft>>({});
-  /** La persona ya dijo si el chat es o no de la ficha. */
+  /** La persona ya dijo que el chat es de la ficha. */
   const [sure, confirm] = useState(false);
   const [error, warn] = useState("");
-  const [extra, showExtra] = useState(
-    d.type !== unset || d.zone !== unset || !!d.doubt,
-  );
   const form = useRef<HTMLFormElement>(null);
   const touched = JSON.stringify(d) !== JSON.stringify(fresh());
   const pristine = useRef(!initial && !recovered);
   useEffect(() => {
     // Una apertura sin cambios no deja borrador.
-    if (!pristine.current && !apart)
+    if (!pristine.current && !aside)
       keepDraft(id, touched && !isPasted(d.text) ? d : undefined);
-  }, [d, id, touched, apart]);
+  }, [d, id, touched, aside]);
   useEffect(() => {
     if (incoming?.text && pasted(incoming.text)) set({ text: "" });
   }, []);
@@ -187,17 +152,17 @@ export function Capture(props: Props) {
     warn("");
     setDraft((old) => ({ ...old, ...patch }));
   };
+  const amend = (patch: Partial<Draft>) => {
+    warn("");
+    setOver((old) => ({ ...old, ...patch }));
+  };
   const asking = mode === "escribir" && d.notes === null;
-  const replied = !!target || d.reply === "si";
   const { start, end } = moments(d, target);
   const left = problems(d, role, target);
-  const via = viaOf(d, role, target);
-  const same = target ? 0 : lookSame(d, cases);
   const known = (m: typeof start) => m.at === null || Number.isFinite(m.at);
 
   function propose(next: Draft) {
     set(next);
-    showExtra(next.type !== unset || next.zone !== unset || !!next.doubt);
     form.current?.parentElement?.scrollTo(0, 0);
   }
   /** Un chat, o varios pegados juntos. */
@@ -208,10 +173,7 @@ export function Capture(props: Props) {
     confirm(false);
     if (groups.length < 2) return setChat(next);
     if (target) {
-      const own = groups.find(({ messages }) => {
-        const pick = pickFrom(messages, theirs);
-        return relate(messages, pick, [target]);
-      });
+      const own = groups.find((g) => holds(g.messages, target));
       return own
         ? setChat({ ...next, messages: own.messages })
         : warn("Son varios chats y ninguno parece de " + target.id + ".");
@@ -252,9 +214,17 @@ export function Capture(props: Props) {
   }
   const pick = marked?.pick;
   const readMessages = chat && marked ? marked.chat.messages : [];
-  // Una ficha cargada con la misma hora, o un chat que no es de esta ficha.
+  const rejected = over.apart ?? [];
+  // El mismo pedido ya cargado, o un chat que no es de esta ficha.
   const twin =
-    pick && !target && !sure ? relate(readMessages, pick, cases) : undefined;
+    chat && marked && pick && !target
+      ? relate(
+          marked.chat,
+          pick,
+          cases.filter((c) => !rejected.includes(c.id)),
+          role,
+        ).same
+      : undefined;
   const wrong = target && !sure ? clash(readMessages, target) : undefined;
   const proposed: Draft | undefined =
     !chat ||
@@ -290,14 +260,22 @@ export function Capture(props: Props) {
       if (wrong || twin) return warn("Primero elegí una de las opciones.");
       if (pick?.ask) return warn(pick.ask);
       if (!proposed) return warn("Tocá el mensaje con la primera respuesta.");
-      if (split.length) return several?.(toDrafts(marked!.chat, split, role));
+      if (split.length)
+        return several?.(
+          toDrafts(marked!.chat, split, role).map((x, i) => ({
+            ...x,
+            // Dónde empieza el otro pedido lo acaba de confirmar la persona.
+            doubt: i ? "" : x.doubt,
+            apart: over.apart,
+          })),
+        );
       // Si falta algo, se completa en la ficha; si no, ya se revisó acá.
       return problems(proposed, role, target).length
         ? propose(proposed)
         : finish(proposed, again);
     }
     if (!d.text.trim())
-      return warn("Escribí, dictá o pegá qué pasó, o elegí una captura.");
+      return warn("Escribí o pegá qué pasó, o elegí una captura.");
     if (pasted(d.text)) return set({ text: "" });
     if (target) {
       const next = fit(interpretUpdate(d.text, role), target, role);
@@ -335,7 +313,7 @@ export function Capture(props: Props) {
       });
       return;
     }
-    if (!apart) keepDraft(id);
+    if (!aside) keepDraft(id);
     finish(ready, again);
   }
 
@@ -343,7 +321,7 @@ export function Capture(props: Props) {
   const summary =
     !target && !d.reply
       ? ""
-      : replied
+      : target || d.reply === "si"
         ? d.action === greeting
           ? "Queda pendiente. Un saludo o un aviso no cuenta como respuesta."
           : !known(start) || !known(end)
@@ -357,47 +335,9 @@ export function Capture(props: Props) {
           ? "Queda pendiente · Llegó " + when(start, clock())
           : "Queda pendiente";
 
-  /** Fichas parecidas: se sugieren, nunca se eligen solas. */
-  const alike = (draft: Draft) => {
-    const list = similar(draft, cases);
-    if (!list.length) return;
-    return (
-      <div className="twins">
-        <p>¿Ya estaba cargada? Si es el mismo pedido, seguí ahí.</p>
-        {list.map((c) => (
-          <button
-            type="button"
-            key={c.id}
-            onClick={() => resume(c, draft, chat && marked?.chat)}
-          >
-            <b>{nameOf(c)}</b>
-            <span>
-              {c.id} · {when(c.events[0], clock())}
-              {c.owner !== role && " · La tiene " + c.owner}
-            </span>
-          </button>
-        ))}
-        {!draft.doubt && (
-          <button
-            type="button"
-            className="unsure"
-            onClick={() => {
-              const patch = { doubt: doubts[0] };
-              if (asking) return setOver({ ...over, ...patch });
-              set(patch);
-              showExtra(true);
-            }}
-          >
-            No estoy seguro
-          </button>
-        )}
-      </div>
-    );
-  };
   /** Hay una pregunta arriba: el botón no compite con ella. */
   const waiting = asking && !!chat && !proposed && !nothing;
-  const incompleteChat =
-    !!proposed && problems(proposed, role, target).length > 0;
+  const incomplete = !!proposed && problems(proposed, role, target).length > 0;
   return (
     <form ref={form} className="capture" onSubmit={submit} noValidate>
       <div className="modalHead">
@@ -436,24 +376,20 @@ export function Capture(props: Props) {
             type="button"
             onClick={() => {
               setRecovered(false);
-              showExtra(false);
-              set(fresh());
+              setDraft(fresh());
             }}
           >
             Descartarla
           </button>
         </p>
       )}
-      {!nested && (
+      {!nested && !chat && (
         <Choices
           name="mode"
           label="Forma de carga"
           className="segmented"
           value={mode}
-          options={[
-            ["tocar", "Con botones"],
-            ["escribir", "Texto, chat o captura"],
-          ]}
+          options={modeOptions}
           change={(v) => {
             setMode(v as Mode);
             if (!target) keepMode(v as Mode);
@@ -465,8 +401,8 @@ export function Capture(props: Props) {
         <Intake
           label={
             target
-              ? "Contá qué hiciste o traé la conversación"
-              : "Contá qué pasó o traé la conversación"
+              ? "Pegá el chat o contá qué hiciste"
+              : "Pegá el chat o contalo"
           }
           value={d.text}
           files={incoming?.files}
@@ -475,7 +411,7 @@ export function Capture(props: Props) {
               ? "Le mandé los requisitos a las 1028"
               : "WhatsApp alquiler 1015, respondí 1028, envié requisitos"
           }
-          help="Escribí, dictá con el teclado o pegá mensajes copiados de WhatsApp. También varias consultas juntas. Se lee en este dispositivo; el dictado depende de tu teclado."
+          help="Podés traer varios chats o contar varias consultas juntas. Se lee en este dispositivo y los mensajes no se guardan."
           change={(text) => set({ text })}
           enter={read}
           pasted={pasted}
@@ -505,18 +441,16 @@ export function Capture(props: Props) {
           {twin && (
             <div className="question" role="group" aria-label="Ya cargada">
               <p>
-                <b>Este chat ya está en {twin.id}.</b> {nameOf(twin)}, llegó{" "}
-                {when(twin.events[0], clock())}
-                {answer(twin)
-                  ? ". Ya tiene su primera respuesta."
-                  : ". Falta la primera respuesta."}
+                <b>Parece el mismo pedido que {twin.id}.</b> {nameOf(twin)},
+                llegó {when(twin.events[0], clock())}
+                {answer(twin) ? ", ya respondida." : ", sin respuesta."}
               </p>
               <div>
                 <button
                   type="button"
                   onClick={() => resume(twin, proposed ?? d, marked!.chat)}
                 >
-                  Seguir en {twin.id}
+                  Es la misma
                 </button>
                 {!!pick?.others?.length && (
                   <button
@@ -526,7 +460,10 @@ export function Capture(props: Props) {
                     Cargar solo el pedido nuevo
                   </button>
                 )}
-                <button type="button" onClick={() => confirm(true)}>
+                <button
+                  type="button"
+                  onClick={() => amend({ apart: [...rejected, twin.id] })}
+                >
                   Es otra consulta
                 </button>
               </div>
@@ -541,6 +478,9 @@ export function Capture(props: Props) {
                 mark({ chat, pick, mine });
                 warn("");
               }}
+              edit={
+                proposed && !split.length ? () => propose(proposed) : undefined
+              }
               discard={() => {
                 setChat(undefined);
                 mark(undefined);
@@ -561,10 +501,17 @@ export function Capture(props: Props) {
                         target ? undefined : readMessages[pick!.arrival]?.text
                       }
                       replied={readMessages[pick!.reply]?.text}
-                      change={(patch) => setOver({ ...over, ...patch })}
-                      edit={() => propose(proposed)}
+                      change={amend}
                     />
-                    {!target && alike(proposed)}
+                    {!target && (
+                      <Alike
+                        draft={proposed}
+                        role={role}
+                        cases={cases}
+                        pick={(c) => resume(c, proposed, marked!.chat)}
+                        change={amend}
+                      />
+                    )}
                   </>
                 )
               )}
@@ -583,7 +530,7 @@ export function Capture(props: Props) {
             {mode === "escribir" && (d.text || chat) && (
               <button type="button" onClick={() => set({ notes: null })}>
                 <Pencil size={14} />
-                {chat ? "Volver a los mensajes" : "Editar texto"}
+                {chat ? "Volver al chat" : "Editar texto"}
               </button>
             )}
           </p>
@@ -600,210 +547,29 @@ export function Capture(props: Props) {
               <li key={n}>{n}</li>
             ))}
             {!d.notes.length && !left.length && (
-              <li>Entendí todo. Verificalo antes de guardar.</li>
+              <li>No falta nada. Revisalo antes de guardar.</li>
             )}
           </ul>
         </div>
       )}
       {!asking && (
-        <>
-          {!target && (
-            <>
-              <fieldset>
-                <legend>¿Por dónde llegó?</legend>
-                <Choices
-                  name="channel"
-                  label="Canal de llegada"
-                  value={d.channel}
-                  options={channelOptions}
-                  change={(channel) => set({ channel })}
-                />
-              </fieldset>
-              <EventTime
-                name="start"
-                legend="¿Cuándo llegó?"
-                draft={d.start}
-                change={(start) => set({ start })}
-              />
-              <fieldset>
-                <legend>¿Qué busca?</legend>
-                <Choices
-                  name="op"
-                  label="Operación"
-                  value={d.op}
-                  options={[
-                    ["Alquiler", "Alquiler"],
-                    ["Venta", "Venta"],
-                    ["Alquiler temporario", "Temporario"],
-                    ["Varias", "Varias"],
-                    [unset, "No sé"],
-                  ]}
-                  change={(op) => set({ op })}
-                />
-              </fieldset>
-              <label>
-                Una seña para reconocerla{" "}
-                <span className="optional">opcional</span>
-                <input
-                  name="ref"
-                  maxLength={40}
-                  autoComplete="off"
-                  placeholder="Ej.: 2 amb. con balcón, aviso 4512"
-                  value={d.ref}
-                  onChange={(e) => set({ ref: e.target.value })}
-                />
-                <span className={personal(d.ref) ? "help error" : "help"}>
-                  {personal(d.ref) ||
-                    (same > 0 && !d.ref
-                      ? "Tenés " +
-                        (same === 1 ? "otra igual" : same + " iguales") +
-                        " por responder. Una seña ayuda a distinguirla."
-                      : "Del inmueble o del aviso. Sin nombres ni teléfonos.")}
-                </span>
-              </label>
-              {!nested && alike(d)}
-              <fieldset>
-                <legend>¿Ya le respondieron?</legend>
-                <Choices
-                  name="reply"
-                  label="Respuesta"
-                  className="two"
-                  value={d.reply}
-                  options={[
-                    ["no", "Todavía no"],
-                    ["si", "Sí"],
-                  ]}
-                  change={(v) => set({ reply: v as Draft["reply"] })}
-                />
-              </fieldset>
-            </>
+        <ByHand
+          draft={d}
+          role={role}
+          cases={cases}
+          target={target}
+          change={set}
+        >
+          {!nested && (
+            <Alike
+              draft={d}
+              role={role}
+              cases={cases}
+              pick={(c) => resume(c, d, chat && marked?.chat)}
+              change={set}
+            />
           )}
-          {replied && (
-            <>
-              <fieldset>
-                <legend>¿Qué hicieron primero?</legend>
-                <Choices
-                  name="action"
-                  label="Primera acción"
-                  className="two"
-                  value={d.action}
-                  options={actionOptions.filter(
-                    ([v]) =>
-                      v !== greeting ||
-                      !target?.events.some(
-                        (e) => e.kind === "Acuse" && !e.void,
-                      ),
-                  )}
-                  change={(action) => set({ action })}
-                />
-                {target?.events.some((e) => e.kind === "Acuse" && !e.void) && (
-                  <span className="help">
-                    Un saludo o un aviso todavía no cuenta.
-                  </span>
-                )}
-              </fieldset>
-              <EventTime
-                name="end"
-                legend={
-                  d.action === greeting
-                    ? "¿Cuándo saludaron?"
-                    : "¿Cuándo respondieron?"
-                }
-                draft={d.end}
-                day={laterDay(
-                  d.end,
-                  target ? dayOf(target.events[0]) : d.start.day,
-                )}
-                change={(end) => set({ end })}
-              />
-              <label className="inline">
-                Respondieron por
-                <select
-                  name="via"
-                  value={via}
-                  onChange={(e) => set({ via: e.target.value })}
-                >
-                  <option disabled value="">
-                    Elegí el canal
-                  </option>
-                  {channels.map((c) => (
-                    <option key={c} value={c}>
-                      {channelName(c)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {needsSameMinute(d, target) && (
-                <label className="tick">
-                  <input
-                    type="checkbox"
-                    name="sameMinute"
-                    checked={d.sameMinute === String(start.at)}
-                    onChange={(e) =>
-                      set({
-                        sameMinute: e.target.checked ? String(start.at) : "",
-                      })
-                    }
-                  />
-                  Sí, llegó y se respondió en el mismo minuto
-                </label>
-              )}
-            </>
-          )}
-          {!target && !extra && (
-            <button
-              type="button"
-              className="more"
-              onClick={() => showExtra(true)}
-            >
-              <ListPlus />
-              Agregar inmueble, zona o una duda
-            </button>
-          )}
-          {!target && extra && (
-            <>
-              <div className="pair">
-                <label>
-                  Inmueble
-                  <select
-                    name="type"
-                    value={d.type}
-                    onChange={(e) => set({ type: e.target.value })}
-                  >
-                    {types.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Zona
-                  <select
-                    name="zone"
-                    value={d.zone}
-                    onChange={(e) => set({ zone: e.target.value })}
-                  >
-                    {zones.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <label>
-                ¿Algo para revisar?
-                <select
-                  name="doubt"
-                  value={d.doubt}
-                  onChange={(e) => set({ doubt: e.target.value })}
-                >
-                  <option value="">Nada, está claro</option>
-                  {doubts.map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
-        </>
+        </ByHand>
       )}
       <div className="bar">
         {error ? (
@@ -826,7 +592,7 @@ export function Capture(props: Props) {
                 ? "Leer"
                 : asking && split.length
                   ? "Revisar las " + (split.length + 1)
-                  : asking && incompleteChat
+                  : asking && incomplete
                     ? "Completar lo que falta"
                     : asking && !proposed
                       ? "Continuar"
@@ -838,7 +604,7 @@ export function Capture(props: Props) {
           </button>
           {!target &&
             !nested &&
-            (!asking || (!!proposed && !split.length && !incompleteChat)) && (
+            (!asking || (!!proposed && !split.length && !incomplete)) && (
               <button className="outline again" value="otra">
                 Guardar y cargar otra
               </button>
